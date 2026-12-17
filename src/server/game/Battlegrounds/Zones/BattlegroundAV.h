@@ -1798,6 +1798,9 @@ public:
     void EventBotAssaultsPoint(Creature* bot, uint32 object);
     void EventBotDefendsPoint(Creature* bot, uint32 object);
     BG_AV_NodeInfo const (&GetNodes() const)[BG_AV_NODES_MAX] { return m_Nodes; }
+    // mod-playerbots: node state and captain status
+    BG_AV_NodeInfo const& GetAVNodeInfo(uint8 node) const { return m_Nodes[node]; }
+    bool IsCaptainAlive(TeamId teamId) const { return m_CaptainAlive[teamId == TEAM_ALLIANCE ? 0 : 1]; }
     uint32 GetObjectThroughNodeForBot(BG_AV_Nodes node, bool log = false) { return GetObjectThroughNode(node, log); }
     TeamId GetMineOwner(uint8 mine_idx) const { return m_Mine_Owner[mine_idx]; }
     //end npcbot

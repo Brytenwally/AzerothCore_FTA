@@ -222,6 +222,9 @@ enum PlayerHook
     PLAYERHOOK_ON_QUEST_REWARD,
     PLAYERHOOK_ON_BEFORE_ADD_ACTION_BUTTON,
     PLAYERHOOK_ON_APPLY_XP_RATE,
+    PLAYERHOOK_ON_AFTER_UPDATE,          // mod-playerbots
+    PLAYERHOOK_ON_BEFORE_PETITION_SIGN,  // mod-playerbots
+    PLAYERHOOK_ON_CREATURE_KILL_CREDIT,  // mod-playerbots
     PLAYERHOOK_END
 };
 
@@ -889,6 +892,15 @@ public:
      * @return true if the player may use the barber shop
      */
     [[nodiscard]] virtual bool OnPlayerCanUseBarberShop(Player* /*player*/) { return true; }
+
+    // mod-playerbots: called at the end of Player::Update
+    virtual void OnPlayerAfterUpdate(Player* /*player*/, uint32 /*diff*/) { }
+
+    // mod-playerbots: called before the same-account check of a petition signature; clear the flag to allow it
+    virtual void OnPlayerBeforePetitionSign(Player* /*player*/, ObjectGuid /*petitionGuid*/, bool& /*alreadySignedByAccount*/) { }
+
+    // mod-playerbots: called for each player given kill credit for a creature
+    virtual void OnPlayerCreatureKillCredit(Player* /*player*/, Creature* /*killed*/) { }
 };
 
 #endif

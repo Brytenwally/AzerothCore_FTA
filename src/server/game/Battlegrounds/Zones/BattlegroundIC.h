@@ -918,6 +918,8 @@ public:
     void HandlePlayerResurrect(Player* player) override;
 
     uint32 GetNodeState(uint8 nodeType) const { return (uint8)nodePoint[nodeType].nodeState; }
+    // mod-playerbots: full node data
+    ICNodePoint const& GetICNodePoint(uint8 nodeType) const { return nodePoint[nodeType]; }
 
     bool AllNodesConrolledByTeam(TeamId teamId) const override;  // overwrited
     bool IsResourceGlutAllowed(TeamId teamId) const;

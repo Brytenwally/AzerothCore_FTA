@@ -30,9 +30,11 @@
 #include "DatabaseEnv.h"
 #include "Duration.h"
 #include "GossipDef.h"
+#include "LoginQueryHolder.h"
 #include "Packet.h"
 #include "SharedDefines.h"
 #include "World.h"
+#include "WorldPacket.h"
 #include <map>
 #include <memory>
 #include <utility>
@@ -348,6 +350,14 @@ class CharacterCreateInfo
     friend class WorldSession;
     friend class Player;
 
+public:
+    CharacterCreateInfo() = default;
+    // Used by mod-playerbots to create characters without a client
+    CharacterCreateInfo(std::string name, uint8 race, uint8 cclass, uint8 gender, uint8 skin, uint8 face,
+        uint8 hairStyle, uint8 hairColor, uint8 facialHair)
+        : Name(std::move(name)), Race(race), Class(cclass), Gender(gender), Skin(skin), Face(face),
+          HairStyle(hairStyle), HairColor(hairColor), FacialHair(facialHair) { }
+
 protected:
     /// User specified variables
     std::string Name;
@@ -511,6 +521,17 @@ public:
 
     /// Is the user engaged in a log out process?
     bool isLogingOut() const { return _logoutTime || m_playerLogout; }
+    bool IsLoggingOut() const { return isLogingOut(); }
+
+    // Headless sessions have no socket (bots driven by a module).
+    bool IsHeadless() const { return _isHeadless; }
+    std::unique_ptr<WorldPacket> NextQueuedPacket()
+    {
+        WorldPacket* packet = nullptr;
+        if (_recvQueue.next(packet))
+            return std::unique_ptr<WorldPacket>(packet);
+        return nullptr;
+    }
 
     /// Engage the logout process for the user
     void SetLogoutStartTime(time_t requestTime)
@@ -1204,9 +1225,9 @@ public:                                                 // opcodes handlers
     void InitializeSessionCallback(CharacterDatabaseQueryHolder const& realmHolder, uint32 clientCacheVersion);
 
     void SetPacketLogging(bool state);
+    void ProcessQueryCallbacks();
 
 private:
-    void ProcessQueryCallbacks();
 
     QueryCallbackProcessor _queryProcessor;
     AsyncCallbackProcessor<TransactionCallback> _transactionCallbacks;
@@ -1301,6 +1322,7 @@ private:
     uint32 recruiterId;
     bool isRecruiter;
     LockedQueue<WorldPacket*> _recvQueue;
+    bool _isHeadless;
     uint32 m_currentVendorEntry;
     ObjectGuid m_currentBankerGUID;
     uint32 _offlineTime;

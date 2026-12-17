@@ -169,6 +169,23 @@ public:
     uint8 totalPass;
     uint8 itemSlot;
     uint8 rollVoteMask;
+
+    // mod-playerbots: whether this player may cast this vote on the roll
+    bool IsVoteAllowed(ObjectGuid playerGuid, RollVote vote) const
+    {
+        auto itr = playerVote.find(playerGuid);
+        if (itr == playerVote.end() || itr->second != NOT_EMITED_YET)
+            return false;
+
+        switch (vote)
+        {
+            case PASS:       return true;
+            case NEED:       return rollVoteMask & ROLL_FLAG_TYPE_NEED;
+            case GREED:      return rollVoteMask & ROLL_FLAG_TYPE_GREED;
+            case DISENCHANT: return rollVoteMask & ROLL_FLAG_TYPE_DISENCHANT;
+            default:         return false;
+        }
+    }
 };
 
 /** request member stats checken **/
@@ -348,6 +365,9 @@ public:
 
     //npcbots
     ObjectGuid const* GetTargetIcons() const { return m_targetIcons; }
+    // mod-playerbots: raid target icon by index (0-7), and the open loot rolls
+    ObjectGuid GetTargetIcon(int index) const { return (index >= 0 && index < TARGETICONCOUNT) ? m_targetIcons[index] : ObjectGuid::Empty; }
+    std::vector<Roll const*> GetRolls() const { return std::vector<Roll const*>(RollId.begin(), RollId.end()); }
     //end npcbots
 
 protected:

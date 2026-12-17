@@ -16,6 +16,7 @@
  */
 
 #include "MapUpdater.h"
+#include "ScriptMgr.h"
 #include "DatabaseEnv.h"
 #include "LFGMgr.h"
 #include "Log.h"
@@ -174,6 +175,7 @@ void MapUpdater::WorkerThread()
     LoginDatabase.WarnAboutSyncQueries(true);
     CharacterDatabase.WarnAboutSyncQueries(true);
     WorldDatabase.WarnAboutSyncQueries(true);
+    sScriptMgr->OnDatabaseWarnAboutSyncQueries(true); // mod-playerbots
 
     while (!_cancelationToken)
     {

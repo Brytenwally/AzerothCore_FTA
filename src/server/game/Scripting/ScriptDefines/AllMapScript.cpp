@@ -238,6 +238,11 @@ void ScriptMgr::OnPlayerLeaveMap(Map* map, Player* player)
     });
 }
 
+bool ScriptMgr::CanSendObjectUpdatesToPlayer(Map* map, Player* player)
+{
+    CALL_ENABLED_BOOLEAN_HOOKS(AllMapScript, ALLMAPHOOK_CAN_SEND_OBJECT_UPDATES_TO_PLAYER, !script->CanSendObjectUpdatesToPlayer(map, player));
+}
+
 void ScriptMgr::OnMapUpdate(Map* map, uint32 diff)
 {
     ASSERT(map);

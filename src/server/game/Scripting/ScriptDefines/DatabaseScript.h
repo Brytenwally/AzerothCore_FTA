@@ -19,12 +19,19 @@
 #define SCRIPT_OBJECT_DATABASE_SCRIPT_H_
 
 #include "ScriptObject.h"
+#include <map>
+#include <string>
 #include <vector>
 
 enum DatabaseHook
 {
     DATABASEHOOK_ON_AFTER_DATABASES_LOADED,
     DATABASEHOOK_ON_AFTER_DATABASE_LOAD_CREATURETEMPLATES,
+    DATABASEHOOK_ON_MODULE_DATABASES_LOADING,     // mod-playerbots
+    DATABASEHOOK_ON_MODULE_DATABASES_KEEP_ALIVE,  // mod-playerbots
+    DATABASEHOOK_ON_MODULE_DATABASES_CLOSING,     // mod-playerbots
+    DATABASEHOOK_ON_WARN_ABOUT_SYNC_QUERIES,      // mod-playerbots
+    DATABASEHOOK_ON_GET_DB_REVISION,              // mod-playerbots
     DATABASEHOOK_END
 };
 
@@ -52,6 +59,22 @@ public:
      */
     virtual void OnAfterDatabaseLoadCreatureTemplates(std::vector<CreatureTemplate*> /*creatureTemplates*/) { }
 
+
+    // Module-owned databases (mod-playerbots).
+    // Called while the worldserver opens its databases; return false to stop the start.
+    [[nodiscard]] virtual bool OnModuleDatabasesLoading() { return true; }
+
+    // Called with the core databases' keep-alive ping.
+    virtual void OnModuleDatabasesKeepAlive() { }
+
+    // Called when the worldserver closes its databases.
+    virtual void OnModuleDatabasesClosing() { }
+
+    // Called on threads where synchronous queries should be reported (map update threads).
+    virtual void OnDatabaseWarnAboutSyncQueries(bool /*apply*/) { }
+
+    // Adds "name -> revision" entries for the module's databases to the startup log.
+    virtual void OnDatabaseGetDBRevision(std::map<std::string, std::string>& /*revisions*/) { }
 };
 
 #endif

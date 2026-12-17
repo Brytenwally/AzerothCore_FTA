@@ -59,6 +59,7 @@
 #include "PlayerScript.h"
 #include "ServerScript.h"
 #include "SpellScriptLoader.h"
+#include "SessionScript.h"
 #include "TicketScript.h"
 #include "TransportScript.h"
 #include "UnitScript.h"

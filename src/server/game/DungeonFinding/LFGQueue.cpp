@@ -21,6 +21,7 @@
 #include "GameTime.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "ScriptMgr.h"
 #include "LFGMgr.h"
 #include "Log.h"
 #include "ObjectMgr.h"
@@ -460,6 +461,10 @@ namespace lfg
         }
 
         proposal.encounters = completedEncounters;
+
+        // mod-playerbots: let scripts refuse a proposal (e.g. a group made only of bots)
+        if (!sScriptMgr->CanCreateLfgProposal(proposal.queues))
+            return LFG_INCOMPATIBLES_NO_DUNGEONS;
 
         for (uint8 i = 0; i < 5 && proposal.queues.guids[i]; ++i)
             RemoveFromQueue(proposal.queues.guids[i], true);

@@ -144,6 +144,11 @@ void ScriptMgr::OnBeforeSetBossState(uint32 id, EncounterState newState, Encount
  * @param instance A pointer to the [map] object of the instance
  * @param go The object being added
  */
+bool ScriptMgr::CanCreateLfgProposal(lfg::Lfg5Guids const& guids)
+{
+    CALL_ENABLED_BOOLEAN_HOOKS(GlobalScript, GLOBALHOOK_CAN_CREATE_LFG_PROPOSAL, !script->CanCreateLfgProposal(guids));
+}
+
 void ScriptMgr::AfterInstanceGameObjectCreate(Map* instance, GameObject* go)
 {
     CALL_ENABLED_HOOKS(GlobalScript, GLOBALHOOK_AFTER_INSTANCE_GAME_OBJECT_CREATE, script->AfterInstanceGameObjectCreate(instance, go));

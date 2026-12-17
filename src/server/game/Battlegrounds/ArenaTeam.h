@@ -156,6 +156,9 @@ public:
     void SetArenaTeamStats(ArenaTeamStats& stats) { Stats = stats; }
 
     [[nodiscard]] uint32 GetRating() const          { return Stats.Rating; }
+    // mod-playerbots: set up bot arena teams
+    void SetRatingForAll(uint32 rating);
+    void SetEmblem(uint32 backgroundColor, uint8 emblemStyle, uint32 emblemColor, uint8 borderStyle, uint32 borderColor);
     [[nodiscard]] bool IsNpcBotProxy() const { return NpcBotProxy; }
     uint32 GetAverageMMR(Group* group) const;
 

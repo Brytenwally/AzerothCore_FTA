@@ -306,6 +306,12 @@ private:
     };
 
     CapturePointInfo _capturePointInfo[BG_AB_DYNAMIC_NODES_COUNT];
+
+public:
+    // mod-playerbots: node owner and state
+    CapturePointInfo const& GetCapturePointInfo(uint32 node) const { return _capturePointInfo[node]; }
+
+private:
     EventMap _bgEvents;
     uint32 _honorTics;
     uint32 _reputationTics;

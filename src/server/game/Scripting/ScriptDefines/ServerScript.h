@@ -31,6 +31,7 @@ enum ServerHook
     SERVERHOOK_ON_SOCKET_CLOSE,
     SERVERHOOK_CAN_PACKET_SEND,
     SERVERHOOK_CAN_PACKET_RECEIVE,
+    SERVERHOOK_ON_PACKET_SENT, // mod-playerbots
     SERVERHOOK_END
 };
 
@@ -72,6 +73,9 @@ public:
      * @return True if you want to continue receiving the packet, false if you want to disallow receiving the packet
      */
     [[nodiscard]] virtual bool CanPacketReceive(WorldSession* /*session*/, WorldPacket const& /*packet*/) { return true; }
+
+    // mod-playerbots: called for every packet sent to a session, also one without a client
+    virtual void OnPacketSent(WorldSession* /*session*/, WorldPacket const& /*packet*/) { }
 };
 
 #endif

@@ -3246,3 +3246,16 @@ bool GameObject::IsUpdateNeeded()
 
     return false;
 }
+
+// mod-playerbots: whether the object's faction is hostile to the unit
+bool GameObject::IsHostileTo(Unit const* unit) const
+{
+    if (!unit)
+        return false;
+
+    uint32 const faction = GetUInt32Value(GAMEOBJECT_FACTION);
+    if (!faction)
+        return false;
+
+    return Unit::GetFactionReactionTo(sFactionTemplateStore.LookupEntry(faction), unit->GetFactionTemplateEntry()) <= REP_HOSTILE;
+}

@@ -47,6 +47,9 @@ public:
     static void SetChannelRightsFor(std::string const& name, uint32 const& flags, uint32 const& speakDelay, std::string const& joinmessage, std::string const& speakmessage, std::set<uint32> const& moderators);
     static uint32 _channelIdMax;
 
+    // mod-playerbots: every channel of this team
+    ChannelMap const& GetChannels() const { return channels; }
+
 private:
     ChannelMap channels;
     TeamId _teamId;

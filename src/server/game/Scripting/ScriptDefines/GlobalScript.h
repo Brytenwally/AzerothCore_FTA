@@ -27,6 +27,11 @@
 class Unit;
 class WorldSession;
 
+namespace lfg
+{
+    class Lfg5Guids;
+}
+
 enum GlobalHook
 {
     GLOBALHOOK_ON_ITEM_DEL_FROM_DB,
@@ -50,6 +55,7 @@ enum GlobalHook
     GLOBALHOOK_ON_INSTANCEID_REMOVED,
     GLOBALHOOK_ON_BEFORE_SET_BOSS_STATE,
     GLOBALHOOK_AFTER_INSTANCE_GAME_OBJECT_CREATE,
+    GLOBALHOOK_CAN_CREATE_LFG_PROPOSAL, // mod-playerbots
     GLOBALHOOK_END
 };
 
@@ -106,6 +112,9 @@ public:
 
     // Called when a gameobject is created by an instance
     virtual void AfterInstanceGameObjectCreate(Map* /*instance*/, GameObject* /*go*/) { }
+
+    // mod-playerbots: return false to stop the dungeon finder from proposing this group
+    [[nodiscard]] virtual bool CanCreateLfgProposal(lfg::Lfg5Guids const& /*guids*/) { return true; }
 };
 
 #endif

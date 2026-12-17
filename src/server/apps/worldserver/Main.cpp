@@ -441,6 +441,10 @@ bool StartDB()
     if (!loader.Load())
         return false;
 
+    // mod-playerbots: databases owned by modules
+    if (!sScriptMgr->OnModuleDatabasesLoading())
+        return false;
+
     ///- Get the realm Id from the configuration file
     realm.Id.Realm = sConfigMgr->GetOption<uint32>("RealmID", 1);
     if (!realm.Id.Realm)
@@ -478,6 +482,12 @@ bool StartDB()
 
     LOG_INFO("server.loading", "> Version DB world:     {}", sWorld->GetDBVersion());
 
+    // mod-playerbots: revisions of the module databases
+    std::map<std::string, std::string> moduleRevisions;
+    sScriptMgr->OnDatabaseGetDBRevision(moduleRevisions);
+    for (auto const& [name, revision] : moduleRevisions)
+        LOG_INFO("server.loading", "> Version DB {}: {}", name, revision);
+
     sScriptMgr->OnAfterDatabasesLoaded(loader.GetUpdateFlags());
 
     return true;
@@ -485,6 +495,7 @@ bool StartDB()
 
 void StopDB()
 {
+    sScriptMgr->OnModuleDatabasesClosing(); // mod-playerbots
     CharacterDatabase.Close();
     WorldDatabase.Close();
     LoginDatabase.Close();

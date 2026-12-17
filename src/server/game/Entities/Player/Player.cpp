@@ -13649,11 +13649,19 @@ void Player::RewardPlayerAndGroupAtEvent(uint32 creature_id, WorldObject* pRewar
 
             // quest objectives updated only for alive group member or dead but with not released body
             if (player->IsAlive() || !player->GetCorpse())
+            {
                 player->KilledMonsterCredit(creature_id, creature_guid);
+                if (Creature* killed = pRewardSource->ToCreature())
+                    sScriptMgr->OnPlayerCreatureKillCredit(player, killed); // mod-playerbots
+            }
         }
     }
     else                                                    // if (!group)
+    {
         KilledMonsterCredit(creature_id, creature_guid);
+        if (Creature* killed = pRewardSource->ToCreature())
+            sScriptMgr->OnPlayerCreatureKillCredit(this, killed); // mod-playerbots
+    }
 }
 
 bool Player::IsAtGroupRewardDistance(WorldObject const* pRewardSource) const

@@ -28,6 +28,7 @@
 #include "Log.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
+#include "PathGenerator.h"
 #include "Player.h"
 #include "PointMovementGenerator.h"
 #include "RandomMovementGenerator.h"
@@ -501,6 +502,29 @@ void MotionMaster::MovePoint(uint32 id, float x, float y, float z, ForcedMovemen
     }
 }
 
+// mod-playerbots: walk backwards to a point, facing the way the unit came from
+void MotionMaster::MovePointBackwards(uint32 /*id*/, float x, float y, float z, bool generatePath, bool forceDestination)
+{
+    if (_owner->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE))
+        return;
+
+    Movement::MoveSplineInit init(_owner);
+    if (generatePath)
+    {
+        PathGenerator path(_owner);
+        bool const result = path.CalculatePath(x, y, z, forceDestination);
+        if (result && !(path.GetPathType() & PATHFIND_NOPATH))
+            init.MovebyPath(path.GetPath());
+        else
+            init.MoveTo(x, y, z, false, forceDestination);
+    }
+    else
+        init.MoveTo(x, y, z, false, forceDestination);
+
+    init.SetOrientationInversed();
+    init.Launch();
+}
+
 void MotionMaster::MoveSplinePath(Movement::PointsArray* path, ForcedMovement forcedMovement)
 {
     // Xinef: do not allow to move with UNIT_FLAG_DISABLE_MOVE
@@ -617,10 +641,10 @@ void MotionMaster::MoveTakeoff(uint32 id, float x, float y, float z, float speed
     MoveTakeoff(id, pos, speed, skipAnimation);
 }
 
-void MotionMaster::MoveKnockbackFrom(float srcX, float srcY, float speedXY, float speedZ)
+void MotionMaster::MoveKnockbackFrom(float srcX, float srcY, float speedXY, float speedZ, bool forceClientControlled)
 {
     //this function may make players fall below map
-    if (_owner->IsPlayer() && _owner->IsClientControlled())
+    if (_owner->IsPlayer() && _owner->IsClientControlled() && !forceClientControlled)
         return;
 
     if (speedXY <= 0.1f)

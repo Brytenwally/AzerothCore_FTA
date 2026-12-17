@@ -338,6 +338,8 @@ public:
     void UpdateModelPosition();
 
     [[nodiscard]] bool IsAtInteractDistance(Position const& pos, float radius) const;
+    // mod-playerbots: whether the object's faction is hostile to the unit (the client refuses to use it)
+    [[nodiscard]] bool IsHostileTo(Unit const* unit) const;
     [[nodiscard]] bool IsAtInteractDistance(Player const* player, SpellInfo const* spell = nullptr) const;
 
     [[nodiscard]] bool IsWithinDistInMap(Player const* player) const;

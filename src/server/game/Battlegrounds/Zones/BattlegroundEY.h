@@ -441,6 +441,12 @@ private:
     };
 
     CapturePointInfo _capturePointInfo[EY_POINTS_MAX];
+
+public:
+    // mod-playerbots: point owner and progress
+    CapturePointInfo const& GetCapturePointInfo(uint32 point) const { return _capturePointInfo[point]; }
+
+private:
     EventMap _bgEvents;
     uint32 _honorTics;
     uint8 _ownedPointsCount[PVP_TEAMS_COUNT];

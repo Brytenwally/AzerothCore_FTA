@@ -816,6 +816,14 @@ struct ItemTemplate
     }
 
     [[nodiscard]] bool IsPotion() const { return Class == ITEM_CLASS_CONSUMABLE && SubClass == ITEM_SUBCLASS_POTION; }
+    // mod-playerbots
+    [[nodiscard]] bool IsWeapon() const { return Class == ITEM_CLASS_WEAPON; }
+    [[nodiscard]] bool IsRangedWeapon() const
+    {
+        return Class == ITEM_CLASS_WEAPON && (SubClass == ITEM_SUBCLASS_WEAPON_BOW || SubClass == ITEM_SUBCLASS_WEAPON_GUN ||
+                                             SubClass == ITEM_SUBCLASS_WEAPON_CROSSBOW || SubClass == ITEM_SUBCLASS_WEAPON_THROWN ||
+                                             SubClass == ITEM_SUBCLASS_WEAPON_WAND);
+    }
     [[nodiscard]] bool IsWeaponVellum() const { return Class == ITEM_CLASS_TRADE_GOODS && SubClass == ITEM_SUBCLASS_WEAPON_ENCHANTMENT; }
     [[nodiscard]] bool IsArmorVellum() const { return Class == ITEM_CLASS_TRADE_GOODS && SubClass == ITEM_SUBCLASS_ARMOR_ENCHANTMENT; }
     [[nodiscard]] bool IsConjuredConsumable() const { return Class == ITEM_CLASS_CONSUMABLE && HasFlag(ITEM_FLAG_CONJURED); }

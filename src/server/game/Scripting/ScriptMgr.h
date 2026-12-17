@@ -162,6 +162,7 @@ public: /* ServerScript */
     void OnSocketOpen(std::shared_ptr<WorldSocket> const& socket);
     void OnSocketClose(std::shared_ptr<WorldSocket> const& socket);
     bool CanPacketReceive(WorldSession* session, WorldPacket const& packet);
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet);
     bool CanPacketSend(WorldSession* session, WorldPacket const& packet);
 
 public: /* WorldScript */
@@ -198,6 +199,7 @@ public: /* MapScript */
     void OnPlayerEnterMap(Map* map, Player* player);
     void OnPlayerLeaveMap(Map* map, Player* player);
     void OnMapUpdate(Map* map, uint32 diff);
+    bool CanSendObjectUpdatesToPlayer(Map* map, Player* player);
 
 public: /* InstanceMapScript */
     InstanceScript* CreateInstanceScript(InstanceMap* map);
@@ -305,6 +307,9 @@ public: /* PlayerScript */
     void OnPlayerSendInitialPacketsBeforeAddToMap(Player* player, WorldPacket& data);
     void OnPlayerBeforeUpdate(Player* player, uint32 p_time);
     void OnPlayerUpdate(Player* player, uint32 p_time);
+    void OnPlayerAfterUpdate(Player* player, uint32 diff);
+    void OnPlayerBeforePetitionSign(Player* player, ObjectGuid petitionGuid, bool& alreadySignedByAccount);
+    void OnPlayerCreatureKillCredit(Player* player, Creature* killed);
     void OnPlayerPVPKill(Player* killer, Player* killed);
     void OnPlayerPVPFlagChange(Player* player, bool state);
     void OnPlayerCreatureKill(Player* killer, Creature* killed);
@@ -551,6 +556,7 @@ public: /* GlobalScript */
     void OnInstanceIdRemoved(uint32 instanceId);
     void OnBeforeSetBossState(uint32 id, EncounterState newState, EncounterState oldState, Map* instance);
     void AfterInstanceGameObjectCreate(Map* instance, GameObject* go);
+    bool CanCreateLfgProposal(lfg::Lfg5Guids const& guids);
 
 public: /* Scheduled scripts */
     uint32 IncreaseScheduledScriptsCount() { return ++_scheduledScripts; }
@@ -726,6 +732,11 @@ public: /* DatabaseScript */
 
     void OnAfterDatabasesLoaded(uint32 updateFlags);
     void OnAfterDatabaseLoadCreatureTemplates(std::vector<CreatureTemplate*> creatureTemplateStore);
+    bool OnModuleDatabasesLoading();
+    void OnModuleDatabasesKeepAlive();
+    void OnModuleDatabasesClosing();
+    void OnDatabaseWarnAboutSyncQueries(bool apply);
+    void OnDatabaseGetDBRevision(std::map<std::string, std::string>& revisions);
 
 public: /* WorldObjectScript */
 
@@ -742,6 +753,10 @@ public: /* PetScript */
 public: /* LootScript */
 
     void OnLootMoney(Player* player, uint32 gold);
+
+public: /* SessionScript */
+
+    void OnSessionUpdate(WorldSession* session, uint32 diff);
 
 public: /* TicketScript */
 

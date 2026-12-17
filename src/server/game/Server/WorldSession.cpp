@@ -154,6 +154,7 @@ WorldSession::WorldSession(uint32 id, std::string&& name, uint32 accountFlags, s
 
     _offlineTime = 0;
     _kicked = false;
+    _isHeadless = (sock == nullptr);
 
     _timeSyncNextCounter = 0;
     _timeSyncTimer = 0;
@@ -307,7 +308,12 @@ ObjectGuid::LowType WorldSession::GetGuidLow() const
 void WorldSession::SendPacket(WorldPacket const* packet)
 {
     if (!m_Socket)
+    {
+        // Headless (bot) sessions: let modules observe outgoing packets.
+        if (_isHeadless && packet)
+            sScriptMgr->OnPacketSent(this, *packet);
         return;
+    }
 
 #if defined(ACORE_DEBUG)
     // Code for network use statistic
@@ -351,6 +357,7 @@ void WorldSession::SendPacket(WorldPacket const* packet)
     }
 
     m_Socket->SendPacket(*packet);
+    sScriptMgr->OnPacketSent(this, *packet); // mod-playerbots
 }
 
 /// Add an incoming packet to the queue
@@ -596,6 +603,10 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
         {
             _warden->Update(diff);
         }
+
+        // World-thread update for real sessions (mod-playerbots drives its bot sessions here)
+        if (m_Socket)
+            sScriptMgr->OnSessionUpdate(this, diff);
 
         if (ShouldLogOut(currentTime) && !m_playerLoading)
         {

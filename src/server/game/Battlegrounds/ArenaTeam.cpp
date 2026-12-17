@@ -1135,3 +1135,26 @@ std::unordered_map<uint8, uint8> ArenaTeam::ArenaReqPlayersForType =
     { ARENA_TYPE_3v3, 6},
     { ARENA_TYPE_5v5, 10}
 };
+
+// mod-playerbots: sets the team and every member to one rating (bot arena teams)
+void ArenaTeam::SetRatingForAll(uint32 rating)
+{
+    Stats.Rating = rating;
+
+    for (ArenaTeamMember& member : Members)
+    {
+        member.PersonalRating = rating;
+        member.MatchMakerRating = rating;
+        member.MaxMMR = std::max<uint16>(member.MaxMMR, rating);
+    }
+}
+
+// mod-playerbots: sets the emblem of a team created without a client
+void ArenaTeam::SetEmblem(uint32 backgroundColor, uint8 emblemStyle, uint32 emblemColor, uint8 borderStyle, uint32 borderColor)
+{
+    BackgroundColor = backgroundColor;
+    EmblemStyle = emblemStyle;
+    EmblemColor = emblemColor;
+    BorderStyle = borderStyle;
+    BorderColor = borderColor;
+}
