@@ -1,0 +1,49 @@
+FROM THE ASHES - WINDOWS CORE SOURCE
+
+This is the complete customized AzerothCore source, including the populated NPCBot
+and custom module sources. Git metadata and local build/staging files are omitted.
+No submodule checkout is required. All SQL, including module and Individual
+Progression SQL, is intentionally omitted for a separate database release.
+
+Install Visual Studio 2022 or 2026 with Desktop development with C++, an x64
+Windows SDK, CMake, x64 MySQL 8.x development files and command-line client,
+x64 OpenSSL development files, and matching x64 Boost 1.78 or newer libraries.
+Use a C++20-capable toolchain. Dependencies are supplied by your build environment;
+machine-specific copies of MySQL, OpenSSL and Boost are not embedded in this source.
+
+From a PowerShell window in this folder, for example:
+  .\build-windows.ps1 -BoostRoot C:\local\boost_1_81_0 `
+      -MySQLRoot 'C:\Program Files\MySQL\MySQL Server 8.4' `
+      -OpenSSLRoot 'C:\Program Files\OpenSSL-Win64'
+For Visual Studio 2026, add: -Generator 'Visual Studio 18 2026'
+
+The helper configures Release x64, static scripts/modules and an archived source build
+(WITHOUT_GIT=ON), then compiles worldserver and authserver. Build output goes in
+../build-acore-windows. Nothing is installed or started, and no SQL is imported.
+
+configs/ contains portable current Dinklepack configuration copies. The matching
+source .conf.dist templates contain the same settings. Database credentials are
+CHANGE_ME placeholders and paths are relative. Configure them for your installation.
+
+Compilation is independent of database SQL. Before first startup, supply the
+separate matching database and extracted client game data; configure credentials
+and paths, and review database-updater options. Do not run with placeholder
+credentials or point an unconfigured build at an existing database.
+
+Shipping builds use Release only. The helper passes --config Release, and CMake
+defaults to Release with Release as the only generated Visual Studio configuration.
+Do not distribute Debug or RelWithDebInfo binaries.
+Windows Release validation is recorded in the accompanying release report.
+No server was started, no SQL was imported and no binaries were deployed.
+The source is based on core commit 7086d18344ae00b39c2809e4f80411b804675cbe.
+Shipping-only portability fix: bot_shaman_ai.cpp includes bot_GridNotifiers.h with
+the filename's exact case. The original working checkout was left unchanged.
+
+Automatic SQL updating stays enabled, matching Dinklepack: authserver uses
+Updates.EnableDatabases=1, worldserver uses 7, and Updates.AutoSetup=1 in both.
+For a fresh install, import the matching Database seed, then copy the contents
+of Database/RuntimeSQL into the server runtime directory. SourceDirectory="Data"
+must point to the matching Data/data/sql tree. Set the mysql CLI path for your
+OS. The code tree itself still excludes SQL. Read Database/README.txt.
+Back up configs before updates; use Notepad++ Compare/ComparePlus to compare
+old and new settings and manually restore your local preferences.
