@@ -368,6 +368,41 @@ pEffect SpellEffects[TOTAL_SPELL_EFFECTS] =
     &Spell::EffectActivateSpec,                             //162 SPELL_EFFECT_TALENT_SPEC_SELECT       activate primary/secondary spec
     &Spell::EffectNULL,                                     //163 unused
     &Spell::EffectRemoveAura,                               //164 SPELL_EFFECT_REMOVE_AURA
+    // 165 to 198: Conquest of Azeroth spell effects (see SharedDefines.h).
+    &Spell::EffectNULL,                                     //165 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //166 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //167 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //168 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //169 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //170 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //171 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //172 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //173 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //174 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //175 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //176 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //177 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //178 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //179 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //180 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //181 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //182 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //183 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //184 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //185 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //186 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //187 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //188 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //189 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //190 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //191 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //192 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //193 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //194 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //195 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //196 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //197 CoA effect, handler not ported yet
+    &Spell::EffectNULL,                                     //198 CoA effect, handler not ported yet
 };
 
 void Spell::EffectNULL(SpellEffIndex /*effIndex*/)

@@ -605,7 +605,7 @@ void Player::CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bo
         weaponMinDamage = BASE_MINDAMAGE;
         weaponMaxDamage = BASE_MAXDAMAGE;
     }
-    else if (attType == RANGED_ATTACK) // add ammo DPS to ranged damage
+    else if (attType == RANGED_ATTACK && UsesProjectileAmmo(getClass())) // stock classes use ammo DPS
     {
         weaponMinDamage += GetAmmoDPS() * attackSpeedMod;
         weaponMaxDamage += GetAmmoDPS() * attackSpeedMod;
@@ -746,7 +746,8 @@ float Player::GetMissPercentageFromDefence() const
     diminishing += (int32(GetRatingBonusValue(CR_DEFENSE_SKILL))) * 0.04f;
 
     // apply diminishing formula to diminishing miss chance
-    uint32 pclass = getClass() - 1;
+    // CoA classes have no entry in these WotLK tables: use the stock class they are based on.
+    uint32 pclass = GetLegacyClassForCustomClass(Classes(getClass())) - 1;
     return nondiminishing + (diminishing * miss_cap[pclass] / (diminishing + miss_cap[pclass] * m_diminishing_k[pclass]));
 }
 
@@ -770,7 +771,12 @@ void Player::UpdateParryPercentage()
     // No parry
     float value = 0.0f;
     m_realParry = 0.0f;
-    uint32 pclass = getClass() - 1;
+    // Sun Cleric uses the Paladin curve (Strength-based melee); other CoA classes whose stock class has no parry cap
+    // (Druid, Priest, Mage, Warlock) use Hunter's curve.
+    Classes parryClass = getClass() == CLASS_SUN_CLERIC ? CLASS_PALADIN : GetLegacyClassForCustomClass(Classes(getClass()));
+    if (parryClass != getClass() && parry_cap[parryClass - 1] <= 0.0f)
+        parryClass = CLASS_HUNTER;
+    uint32 pclass = parryClass - 1;
     if (CanParry() && parry_cap[pclass] > 0.0f)
     {
         float nondiminishing  = 5.0f;
@@ -823,7 +829,7 @@ void Player::UpdateDodgePercentage()
     // Dodge from rating
     diminishing += GetRatingBonusValue(CR_DODGE);
     // apply diminishing formula to diminishing dodge chance
-    uint32 pclass = getClass() - 1;
+    uint32 pclass = GetLegacyClassForCustomClass(Classes(getClass())) - 1;
     m_realDodge = nondiminishing + (diminishing * dodge_cap[pclass] / (diminishing + dodge_cap[pclass] * m_diminishing_k[pclass]));
 
     m_realDodge = m_realDodge < 0.0f ? 0.0f : m_realDodge;

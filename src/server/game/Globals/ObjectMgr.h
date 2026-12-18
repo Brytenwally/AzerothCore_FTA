@@ -1464,7 +1464,13 @@ public:
     CreatureOutfitContainer const& GetCreatureOutfitMap() const { return _creatureOutfitStore; }
 
     Trainer::Trainer* GetTrainer(uint32 creatureId);
-    std::vector<Trainer::Trainer const*> const& GetClassTrainers(uint8 classId) const { return _classTrainers.at(classId); }
+    std::vector<Trainer::Trainer const*> const& GetClassTrainers(uint8 classId) const
+    {
+        // A class with no trainer (a CoA class before its data is in) has an empty list, not an exception.
+        static std::vector<Trainer::Trainer const*> const noTrainers;
+        auto itr = _classTrainers.find(classId);
+        return itr != _classTrainers.end() ? itr->second : noTrainers;
+    }
 
     [[nodiscard]] VendorItemData const* GetNpcVendorItemList(uint32 entry) const
     {

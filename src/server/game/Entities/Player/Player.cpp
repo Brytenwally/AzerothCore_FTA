@@ -5738,8 +5738,10 @@ void Player::GetDodgeFromAgility(float& diminishing, float& nondiminishing)
     float bonus_agility = GetStat(STAT_AGILITY) - base_agility;
 
     // calculate diminishing (green in char screen) and non-diminishing (white) contribution
-    diminishing = 100.0f * bonus_agility * dodgeRatio->ratio * crit_to_dodge[pclass - 1];
-    nondiminishing = 100.0f * (dodge_base[pclass - 1] + base_agility * dodgeRatio->ratio * crit_to_dodge[pclass - 1]);
+    // CoA classes have no entry in these WotLK tables: use the stock class they are based on.
+    uint32 const fallbackClassIndex = GetLegacyClassForCustomClass(Classes(pclass)) - 1;
+    diminishing = 100.0f * bonus_agility * dodgeRatio->ratio * crit_to_dodge[fallbackClassIndex];
+    nondiminishing = 100.0f * (dodge_base[fallbackClassIndex] + base_agility * dodgeRatio->ratio * crit_to_dodge[fallbackClassIndex]);
 }
 
 float Player::GetSpellCritFromIntellect()
@@ -8294,6 +8296,19 @@ void Player::_ApplyAllLevelScaleItemMods(bool apply)
 
 void Player::_ApplyAmmoBonuses()
 {
+    if (!UsesProjectileAmmo(getClass()))
+    {
+        // CoA ranged damage comes from the equipped weapon, not a projectile
+        // stack. Clear stale ammo DPS as well as refusing new ammo bonuses.
+        if (m_ammoDPS != 0.0f)
+        {
+            m_ammoDPS = 0.0f;
+            if (CanModifyStats())
+                UpdateDamagePhysical(RANGED_ATTACK);
+        }
+        return;
+    }
+
     // check ammo
     uint32 ammo_id = GetUInt32Value(PLAYER_AMMO_ID);
     if (!ammo_id)

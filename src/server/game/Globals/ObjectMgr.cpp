@@ -3401,7 +3401,7 @@ void ObjectMgr::LoadItemTemplates()
         itemTemplate.BuyPrice                  = int32(fields[10].Get<int64>());
         itemTemplate.SellPrice                 = uint32(fields[11].Get<uint32>());
         itemTemplate.InventoryType             = uint32(fields[12].Get<uint8>());
-        itemTemplate.AllowableClass            = fields[13].Get<int32>();
+        itemTemplate.AllowableClass            = GetItemAllowableClassMask(fields[13].Get<int32>());
         itemTemplate.AllowableRace             = fields[14].Get<int32>();
         itemTemplate.ItemLevel                 = uint32(fields[15].Get<uint16>());
         itemTemplate.RequiredLevel             = uint32(fields[16].Get<uint8>());
@@ -5108,7 +5108,7 @@ void ObjectMgr::BuildPlayerLevelInfo(uint8 race, uint8 _class, uint8 level, Play
     // if conversion from uint32 to uint8 causes unexpected behaviour, change lvl to uint32
     for (uint8 lvl = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL) - 1; lvl < level; ++lvl)
     {
-        switch (_class)
+        switch (GetLegacyClassForCustomClass(Classes(_class)))
         {
             case CLASS_WARRIOR:
                 info->stats[STAT_STRENGTH]  += (lvl > 23 ? 2 : (lvl > 1  ? 1 : 0));

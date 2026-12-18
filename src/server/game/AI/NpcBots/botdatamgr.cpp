@@ -5090,7 +5090,10 @@ void BotDataMgr::CreateGeneratedBotsSortedGear()
             {
                 if (c == BOT_CLASS_SPHYNX && ((1u << itt.InventoryType) & InvTypeMaskAccessory))
                     continue;
-                if (!itt.AllowableClass || itt.AllowableClass >= ((1u << MAX_CLASSES) - 1) || !!(itt.AllowableClass & (1u << (c - 1))))
+                // Bot-only classes (12 and up) share their numbers with the CoA player classes, so they only take
+                // gear open to every class; stock bot classes check their own class bit.
+                bool const anyClass = !itt.AllowableClass || itt.AllowableClass == CLASSMASK_ALL_PLAYABLE;
+                if (anyClass || (c < BOT_CLASS_EX_START && (itt.AllowableClass & (1u << (c - 1)))))
                     _botsExtraCreatureSortedGear[category][c][slot][lstep].push_back(itt.ItemId);
             }
         }

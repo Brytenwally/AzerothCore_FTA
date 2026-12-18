@@ -618,7 +618,8 @@ struct boss_hexlord_malacrass : public BossAI
             return CLASS_WARRIOR;
 
         if (Player* player = target->ToPlayer())
-            return player->HasAura(AURA_SHADOW_FORM) ? uint8(ADDITIONAL_CLASS_SPRIEST) : player->getClass();
+            return player->HasAura(AURA_SHADOW_FORM) ? uint8(ADDITIONAL_CLASS_SPRIEST) :
+                uint8(GetLegacyClassForCustomClass(Classes(player->getClass()))); // CoA classes copy their stock class
 
         Creature* bot = target->ToCreature();
         bot_ai* ai = bot ? bot->GetBotAI() : nullptr;

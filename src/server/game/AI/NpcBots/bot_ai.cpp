@@ -41344,8 +41344,10 @@ bool bot_ai::CanUseConsumable(ItemTemplate const* proto, Creature const* bot)
         return false;
 
     uint32 const botClass = bot->GetBotClass();
-    if (proto->AllowableClass && (botClass == 0 || botClass > 32 ||
-        !(uint32(proto->AllowableClass) & (1u << (botClass - 1)))))
+    // Bot-only classes (12 and up) share their numbers with the CoA player classes: they only use consumables open to
+    // every class.
+    if (proto->AllowableClass && uint32(proto->AllowableClass) != CLASSMASK_ALL_PLAYABLE &&
+        (botClass == 0 || botClass >= BOT_CLASS_EX_START || !(uint32(proto->AllowableClass) & (1u << (botClass - 1)))))
         return false;
 
     bool hasSpell = false;
