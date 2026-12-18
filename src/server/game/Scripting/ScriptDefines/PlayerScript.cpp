@@ -1021,3 +1021,16 @@ PlayerScript::PlayerScript(char const* name, std::vector<uint16> enabledHooks)
 }
 
 template class AC_GAME_API ScriptRegistry<PlayerScript>;
+
+void ScriptMgr::OnPlayerTemporarySpellReplacementNotice(Player* player, uint32 previous, uint32 replacement,
+    bool sent)
+{
+    CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_TEMPORARY_SPELL_REPLACEMENT_NOTICE,
+        script->OnPlayerTemporarySpellReplacementNotice(player, previous, replacement, sent));
+}
+
+void ScriptMgr::OnPlayerTemporarySpellRemoveNotice(Player* player, uint32 spellId, bool sent)
+{
+    CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_TEMPORARY_SPELL_REMOVE_NOTICE,
+        script->OnPlayerTemporarySpellRemoveNotice(player, spellId, sent));
+}

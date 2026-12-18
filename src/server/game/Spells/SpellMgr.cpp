@@ -2086,7 +2086,8 @@ void SpellMgr::LoadSpellProcs()
             // validate data
             if (procEntry.SchoolMask & ~SPELL_SCHOOL_MASK_ALL)
                 LOG_ERROR("sql.sql", "`spell_proc` table entry for SpellId {} has wrong `SchoolMask` set: {}", spellId, procEntry.SchoolMask);
-            if (procEntry.SpellFamilyName && (procEntry.SpellFamilyName < 3 || procEntry.SpellFamilyName > 17 || procEntry.SpellFamilyName == 14 || procEntry.SpellFamilyName == 16))
+            if (procEntry.SpellFamilyName && (procEntry.SpellFamilyName < 3 || procEntry.SpellFamilyName == 14 || procEntry.SpellFamilyName == 16 ||
+                (procEntry.SpellFamilyName > 17 && (procEntry.SpellFamilyName < uint32(CLASS_BARBARIAN) + 6 || procEntry.SpellFamilyName > uint32(CLASS_SPIRIT_MAGE) + 6))))
                 LOG_ERROR("sql.sql", "`spell_proc` table entry for SpellId {} has wrong `SpellFamilyName` set: {}", spellId, procEntry.SpellFamilyName);
             if (procEntry.Chance < 0)
             {

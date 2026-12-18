@@ -7379,6 +7379,11 @@ void Player::_SaveActions(CharacterDatabaseTransaction trans)
 
     for (ActionButtonList::iterator itr = m_actionButtons.begin(); itr != m_actionButtons.end();)
     {
+        // CoA classes: a temporary replacement is never saved; store the learned spell behind it
+        uint32 action = itr->second.GetAction();
+        if (itr->second.GetType() == ACTION_BUTTON_SPELL)
+            action = ResolveTemporaryReplacementOrigin(action);
+
         switch (itr->second.uState)
         {
             case ACTIONBUTTON_NEW:
@@ -7386,7 +7391,7 @@ void Player::_SaveActions(CharacterDatabaseTransaction trans)
                 stmt->SetData(0, GetGUID().GetRawValue());
                 stmt->SetData(1, m_activeSpec);
                 stmt->SetData(2, itr->first);
-                stmt->SetData(3, itr->second.GetAction());
+                stmt->SetData(3, action);
                 stmt->SetData(4, uint8(itr->second.GetType()));
                 trans->Append(stmt);
 
@@ -7395,7 +7400,7 @@ void Player::_SaveActions(CharacterDatabaseTransaction trans)
                 break;
             case ACTIONBUTTON_CHANGED:
                 stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_ACTION);
-                stmt->SetData(0, itr->second.GetAction());
+                stmt->SetData(0, action);
                 stmt->SetData(1, uint8(itr->second.GetType()));
                 stmt->SetData(2, GetGUID().GetRawValue());
                 stmt->SetData(3, itr->first);

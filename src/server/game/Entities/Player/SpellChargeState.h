@@ -74,6 +74,18 @@ public:
 
     void Reset() { _recoveries.clear(); }
 
+    // Returns up to count spent charges at once, soonest recovery first
+    bool RestoreCharges(int64_t now, uint32_t count)
+    {
+        bool changed = Update(now);
+        while (count-- && !_recoveries.empty())
+        {
+            _recoveries.erase(_recoveries.begin());
+            changed = true;
+        }
+        return changed;
+    }
+
     void Modify(int64_t now, int32_t delta)
     {
         Update(now);

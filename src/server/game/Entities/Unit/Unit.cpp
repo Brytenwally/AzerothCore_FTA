@@ -805,6 +805,7 @@ void Unit::Update(uint32 p_time)
     ModifyAuraState(AURA_STATE_HEALTHLESS_20_PERCENT, IsAlive() ? HealthBelowPct(20) : false);
     ModifyAuraState(AURA_STATE_HEALTHLESS_35_PERCENT, IsAlive() ? HealthBelowPct(35) : false);
     ModifyAuraState(AURA_STATE_HEALTH_ABOVE_75_PERCENT, IsAlive() ? HealthAbovePct(75) : false);
+    ModifyAuraState(AuraStateType(ASCENSION_TARGET_HEALTH_ABOVE_80_PERCENT), IsAlive() ? HealthAbovePct(80) : false);
 
     UpdateSplineMovement(p_time);
     GetMotionMaster()->UpdateMotion(p_time);
@@ -1879,6 +1880,8 @@ void Unit::CalculateSpellDamageTaken(SpellNonMeleeDamage* damageInfo, int32 dama
                     crit_mod += GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_CRIT_DAMAGE_BONUS, spellInfo->GetSchoolMask());
                     // Increase crit damage from SPELL_AURA_MOD_CRIT_PERCENT_VERSUS
                     crit_mod += GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_CRIT_PERCENT_VERSUS, crTypeMask);
+                    crit_mod += GetAscensionConditionalCombatModifier(
+                        victim, spellInfo, ASCENSION_CONDITIONAL_CRIT_DAMAGE);
 
                     if (crit_bonus != 0 && crit_mod != 0.0f)
                         AddPct(crit_bonus, crit_mod);
@@ -1976,7 +1979,7 @@ void Unit::CalculateSpellDamageTaken(SpellNonMeleeDamage* damageInfo, int32 dama
     }
 }
 
-void Unit::DealSpellDamage(SpellNonMeleeDamage* damageInfo, bool durabilityLoss, Spell const* spell /*= nullptr*/)
+void Unit::DealSpellDamage(SpellNonMeleeDamage* damageInfo, bool durabilityLoss, Spell const* spell /*= nullptr*/, uint32* damageDealt /*= nullptr*/)
 {
     if (damageInfo == 0)
         return;
@@ -2003,7 +2006,9 @@ void Unit::DealSpellDamage(SpellNonMeleeDamage* damageInfo, bool durabilityLoss,
     // Call default DealDamage
     CleanDamage cleanDamage(damageInfo->cleanDamage, damageInfo->absorb, BASE_ATTACK, MELEE_HIT_NORMAL);
     cleanDamage.challengeAdjusted = damageInfo->challengeAdjusted;
-    Unit::DealDamage(this, victim, damageInfo->damage, &cleanDamage, SPELL_DIRECT_DAMAGE, SpellSchoolMask(damageInfo->schoolMask), spellProto, durabilityLoss, false, spell);
+    uint32 const dealt = Unit::DealDamage(this, victim, damageInfo->damage, &cleanDamage, SPELL_DIRECT_DAMAGE, SpellSchoolMask(damageInfo->schoolMask), spellProto, durabilityLoss, false, spell);
+    if (damageDealt)
+        *damageDealt = dealt;
 }
 
 // @todo for melee need create structure as in
@@ -2199,6 +2204,8 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
 
                     // Increase crit damage from SPELL_AURA_MOD_CRIT_PERCENT_VERSUS
                     mod += GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_CRIT_PERCENT_VERSUS, crTypeMask);
+                    mod += GetAscensionConditionalCombatModifier(
+                        damageInfo->target, nullptr, ASCENSION_CONDITIONAL_CRIT_DAMAGE);
                     if (mod != 0)
                     {
                         AddPct(damageInfo->damages[i].damage, mod);
@@ -2607,6 +2614,11 @@ uint32 Unit::CalcArmorReducedDamage(Unit const* attacker, Unit const* victim, co
         for (AuraEffect const* aurEff : targetIgnoreRes)
             if (aurEff->GetMiscValue() & SPELL_SCHOOL_MASK_NORMAL && aurEff->IsAffectedOnSpell(spellInfo))
                 armor = std::floor(AddPct(armor, -aurEff->GetAmount()));
+
+        // CoA classes: ignore armor while the target meets a condition
+        if (int32 ignoreArmorPct = attacker->GetAscensionConditionalCombatModifier(
+                victim, spellInfo, ASCENSION_CONDITIONAL_IGNORE_ARMOR))
+            armor = std::floor(AddPct(armor, -ignoreArmorPct));
 
         // Apply Player CR_ARMOR_PENETRATION rating and buffs from stances\specializations etc.
         if (attacker->IsPlayer())
@@ -3769,7 +3781,8 @@ int32 Unit::GetMechanicResistChance(SpellInfo const* spell)
 }
 
 // Melee based spells hit result calculations
-SpellMissInfo Unit::MeleeSpellHitResult(Unit* victim, SpellInfo const* spellInfo)
+SpellMissInfo Unit::MeleeSpellHitResult(Unit* victim, SpellInfo const* spellInfo,
+    WeaponAttackType scriptedAttackType /*= MAX_ATTACK*/)
 {
     // Spells with SPELL_ATTR3_ALWAYS_HIT will additionally fully ignore
     // resist and deflect chances
@@ -3782,6 +3795,9 @@ SpellMissInfo Unit::MeleeSpellHitResult(Unit* victim, SpellInfo const* spellInfo
     // - they are meele, but can't be dodged/parried/deflected because of ranged dmg class
     if (spellInfo->DmgClass == SPELL_DAMAGE_CLASS_RANGED)
         attType = RANGED_ATTACK;
+    // CoA classes can strike with the off hand (SPELLVALUE_MELEE_ATTACK_TYPE)
+    else if (spellInfo->DmgClass == SPELL_DAMAGE_CLASS_MELEE && scriptedAttackType == OFF_ATTACK)
+        attType = OFF_ATTACK;
 
     int32 attackerWeaponSkill;
     // skill value for these spells (for example judgements) is 5* level
@@ -4223,7 +4239,7 @@ SpellMissInfo Unit::SpellHitResult(Unit* victim, Spell const* spell, bool CanRef
     {
         case SPELL_DAMAGE_CLASS_RANGED:
         case SPELL_DAMAGE_CLASS_MELEE:
-            return MeleeSpellHitResult(victim, spellInfo);
+            return MeleeSpellHitResult(victim, spellInfo, spell->GetScriptMeleeAttackType());
         case SPELL_DAMAGE_CLASS_NONE:
         {
             if (spellInfo->SpellFamilyName)
@@ -4382,6 +4398,109 @@ float Unit::GetUnitBlockChance() const
     }
 }
 
+bool Unit::HasAscensionConditionalCombatState(int32 state) const
+{
+    // Health states are evaluated from current health, not from the aura state flags.
+    uint64 health = uint64(GetHealth()) * 100;
+    uint64 maximum = GetMaxHealth();
+    switch (state)
+    {
+        case AURA_STATE_HEALTHLESS_20_PERCENT:
+            return maximum && health < maximum * 20;
+        case AURA_STATE_HEALTHLESS_35_PERCENT:
+            return maximum && health < maximum * 35;
+        case AURA_STATE_HEALTH_ABOVE_75_PERCENT:
+            return maximum && health > maximum * 75;
+        case ASCENSION_TARGET_HEALTH_ABOVE_80_PERCENT:
+            return maximum && health > maximum * 80;
+        case AURA_STATE_FROZEN:
+            return HasAuraState(AURA_STATE_FROZEN);
+        case AURA_STATE_BLEEDING:
+            return HasAuraState(AURA_STATE_BLEEDING);
+        default:
+            return false;
+    }
+}
+
+int32 Unit::GetAscensionConditionalCombatModifier(Unit const* victim, SpellInfo const* spellInfo,
+    AscensionConditionalCombatModifier modifier) const
+{
+    if (!victim || !IsPlayer() || !IsAscensionClass(Classes(getClass())) || victim == this ||
+        IsFriendlyTo(victim) || (spellInfo && spellInfo->IsPositive()))
+        return 0;
+
+    return GetTotalAuraModifier(SPELL_AURA_OVERRIDE_CLASS_SCRIPTS, [this, victim, spellInfo, modifier](AuraEffect const* effect)
+    {
+        // CoA class spell families are the class id + 6
+        if (effect->GetSpellInfo()->SpellFamilyName != uint32(getClass()) + 6)
+            return false;
+
+        bool global = false;
+        bool creature = false;
+        bool shadow = false;
+        AscensionConditionalCombatModifier kind;
+        switch (effect->GetMiscValue())
+        {
+            case ASCENSION_STATE_MASKED_CRIT:
+                kind = ASCENSION_CONDITIONAL_CRIT_CHANCE;
+                break;
+            case ASCENSION_STATE_GLOBAL_CRIT:
+                kind = ASCENSION_CONDITIONAL_CRIT_CHANCE;
+                global = true;
+                break;
+            case ASCENSION_STATE_MASKED_SHADOW_CRIT:
+                kind = ASCENSION_CONDITIONAL_CRIT_CHANCE;
+                shadow = true;
+                break;
+            case ASCENSION_STATE_MASKED_AND_AUTO_CRIT:
+                kind = ASCENSION_CONDITIONAL_CRIT_CHANCE;
+                global = !spellInfo;
+                break;
+            case ASCENSION_CREATURE_MASKED_CRIT:
+                kind = ASCENSION_CONDITIONAL_CRIT_CHANCE;
+                creature = true;
+                break;
+            case ASCENSION_CREATURE_GLOBAL_CRIT:
+                kind = ASCENSION_CONDITIONAL_CRIT_CHANCE;
+                creature = global = true;
+                break;
+            case ASCENSION_STATE_MASKED_GUARANTEED_CRIT:
+                kind = ASCENSION_CONDITIONAL_GUARANTEED_CRIT;
+                break;
+            case ASCENSION_CREATURE_MASKED_GUARANTEED_CRIT:
+                kind = ASCENSION_CONDITIONAL_GUARANTEED_CRIT;
+                creature = true;
+                break;
+            case ASCENSION_STATE_GLOBAL_CRIT_DAMAGE:
+                kind = ASCENSION_CONDITIONAL_CRIT_DAMAGE;
+                global = true;
+                break;
+            case ASCENSION_STATE_MASKED_CRIT_DAMAGE:
+                kind = ASCENSION_CONDITIONAL_CRIT_DAMAGE;
+                break;
+            case ASCENSION_STATE_GLOBAL_IGNORE_ARMOR:
+                kind = ASCENSION_CONDITIONAL_IGNORE_ARMOR;
+                global = true;
+                break;
+            case ASCENSION_STATE_MASKED_IGNORE_ARMOR:
+                kind = ASCENSION_CONDITIONAL_IGNORE_ARMOR;
+                break;
+            default:
+                return false;
+        }
+
+        if (kind != modifier || (!global && (!spellInfo || !effect->IsAffectedOnSpell(spellInfo))) ||
+            (shadow && !(spellInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_SHADOW)))
+            return false;
+
+        // TODO(CoA): the class-specific conditions of the Necromancer, Spirit Mage,
+        // Son of Arugal and Knight of Xoroth come with those classes.
+        int32 condition = effect->GetMiscValueB();
+        return creature ? condition > 0 && (victim->GetCreatureTypeMask() & uint32(condition)) :
+            victim->HasAscensionConditionalCombatState(condition);
+    });
+}
+
 float Unit::GetUnitCriticalChance(WeaponAttackType attackType, Unit const* victim) const
 {
     float crit;
@@ -4427,6 +4546,8 @@ float Unit::GetUnitCriticalChance(WeaponAttackType attackType, Unit const* victi
     {
        return GetGUID() == aurEff->GetCasterGUID();
     });
+
+    crit += float(GetAscensionConditionalCombatModifier(victim, nullptr, ASCENSION_CONDITIONAL_CRIT_CHANCE));
 
     // reduce crit chance from Rating for players
     if (attackType != RANGED_ATTACK)
@@ -8322,6 +8443,13 @@ bool Unit::HasAuraState(AuraStateType flag, SpellInfo const* spellProto, Unit co
         }
     }
 
+    // CoA classes: target states read live, not from the update field
+    if (flag == AuraStateType(ASCENSION_TARGET_HEALTH_ABOVE_80_PERCENT))
+        return HasAscensionConditionalCombatState(ASCENSION_TARGET_HEALTH_ABOVE_80_PERCENT);
+
+    if (flag == AuraStateType(ASCENSION_TARGET_SLOWED))
+        return HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED);
+
     return HasFlag(UNIT_FIELD_AURASTATE, 1 << (flag - 1));
 }
 
@@ -10086,8 +10214,16 @@ float Unit::SpellTakenCritChance(Unit const* caster, SpellInfo const* spellProto
 
     // Modify critical chance by victim SPELL_AURA_MOD_ATTACKER_SPELL_AND_WEAPON_CRIT_CHANCE
     // xinef: should be calculated at the end
+    if (caster)
+        crit_chance += caster->GetAscensionConditionalCombatModifier(
+            this, spellProto, ASCENSION_CONDITIONAL_CRIT_CHANCE);
+
     if (!spellProto->IsPositive())
         crit_chance += GetTotalAuraModifier(SPELL_AURA_MOD_ATTACKER_SPELL_AND_WEAPON_CRIT_CHANCE);
+
+    if (caster && GetTotalAuraModifier(SPELL_AURA_MOD_ATTACKER_SPELL_AND_WEAPON_CRIT_CHANCE) > -100 &&
+        caster->GetAscensionConditionalCombatModifier(this, spellProto, ASCENSION_CONDITIONAL_GUARANTEED_CRIT) > 0)
+        crit_chance = std::max(crit_chance, 100.0f);
 
     //npcbot - apply bot spell crit mods
     if (caster && caster->IsNPCBot())
@@ -10121,6 +10257,9 @@ uint32 Unit::SpellCriticalDamageBonus(Unit const* caster, SpellInfo const* spell
 
         if (victim)
             crit_mod += caster->GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_CRIT_PERCENT_VERSUS, victim->GetCreatureTypeMask());
+
+        crit_mod += caster->GetAscensionConditionalCombatModifier(
+            victim, spellProto, ASCENSION_CONDITIONAL_CRIT_DAMAGE);
 
         if (crit_bonus != 0 && crit_mod != 0.0f)
             AddPct(crit_bonus, crit_mod);
@@ -13871,6 +14010,7 @@ void Unit::ProcSkillsAndReactives(bool isVictim, Unit* target, uint32 procFlag, 
                 {
                     ModifyAuraState(AURA_STATE_DEFENSE, true);
                     StartReactiveTimer(REACTIVE_DEFENSE);
+                    sScriptMgr->OnBlock(this, target);
                 }
                 //npcbot - update reactives for bots (victim)
                 if ((procExtra & PROC_HIT_PARRY) && IsNPCBot() && ToCreature()->GetBotClass() == CLASS_HUNTER)

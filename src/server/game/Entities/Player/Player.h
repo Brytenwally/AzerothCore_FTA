@@ -1744,7 +1744,26 @@ public:
 
     void SendProficiency(ItemClass itemClass, uint32 itemSubclassMask);
     void SendInitialSpells();
-    void SendLearnPacket(uint32 spellId, bool learn);
+    void SendLearnPacket(uint32 spellId, bool learn, bool keepActionButtons = false);
+
+    // CoA classes: transient spell swaps (a talent or proc shows and casts another spell in place
+    // of a learned one). Never written to the character's spells.
+    struct TemporarySpellReplacementChange
+    {
+        uint32 Original = 0;
+        uint32 Replacement = 0;
+        bool Redirect = true;    // a cast request for the original casts the replacement
+        bool ClientSwap = true;  // the client spellbook and action bars show the replacement
+        uint32 CastAs = 0;       // cast this spell instead while the replacement stands
+    };
+    void SetTemporarySpellReplacement(uint32 original, uint32 replacement, bool redirect = true);
+    void SetTemporarySpellReplacements(std::vector<TemporarySpellReplacementChange> const& changes);
+    [[nodiscard]] uint32 GetTemporarySpellReplacement(uint32 original) const;
+    [[nodiscard]] uint32 GetClientShownSupersededSpell(uint32 superseded) const;
+    [[nodiscard]] uint32 GetCastReplacement(uint32 original) const;
+    [[nodiscard]] bool IsTemporarySpellReplacementStandIn(uint32 spellId) const;
+    [[nodiscard]] bool IsTemporarySpellReplacementServerOnly(uint32 original) const;
+    [[nodiscard]] uint32 ResolveTemporaryReplacementOrigin(uint32 action) const;
     bool addSpell(uint32 spellId, uint8 addSpecMask, bool updateActive, bool temporary = false, bool learnFromSkill = false);
     bool _addSpell(uint32 spellId, uint8 addSpecMask, bool temporary, bool learnFromSkill = false);
     void learnSpell(uint32 spellId, bool temporary = false, bool learnFromSkill = false);
@@ -1866,6 +1885,9 @@ public:
     void SaveSpellCharges(CharacterDatabaseTransaction trans);
     void RequestSpellChargeState();
     void SyncSpellChargeCooldown(uint32 spellId);
+    // CoA classes: return spent charges to a pool, or to every pool of a CoA charge category
+    void RestoreSpellCharge(uint32 spellId, uint32 count = 1);
+    void RestoreSpellChargeCategory(uint32 categoryId, uint32 count);
     uint32 GetLastPotionId() { return m_lastPotionId; }
     void SetLastPotionId(uint32 item_id) { m_lastPotionId = item_id; }
     void UpdatePotionCooldown(Spell* spell = nullptr);
@@ -3099,6 +3121,11 @@ private:
 
     SpellCooldowns m_spellCooldowns;
     std::unordered_map<uint32, SpellChargeState> m_spellCharges;
+    std::map<uint32, uint32> m_temporarySpellReplacements;          // CoA: original -> replacement
+    std::map<uint32, uint32> m_temporarySpellReplacementOrigins;    // CoA: replacement -> original
+    std::map<uint32, uint8> m_temporarySpellReplacementKeepsCast;   // CoA: aliases whose cast stays the original
+    std::map<uint32, uint32> m_temporarySpellReplacementCastAs;     // CoA: aliases whose cast becomes another spell
+    std::unordered_set<uint32> m_temporarySpellReplacementServerOnly; // CoA: server map only, not the client spellbook
     std::set<uint32> m_spellChargeStatePending;
     std::set<uint32> m_spellChargeCooldownPending;
     bool m_spellChargeFullSyncPending = false;

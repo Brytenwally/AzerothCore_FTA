@@ -455,6 +455,8 @@ int32 SpellEffectInfo::CalcValue(Unit const* caster, int32 const* bp, Unit const
     // random damage
     if (caster)
     {
+        sScriptMgr->ModifySpellEffectBaseValue(caster, _spellInfo, EffectIndex, value);
+
         //npcbot: Life Burst heal tempfix 2013
         float pointsPerComboPoint = PointsPerComboPoint;
         if (_spellInfo->Id == 57143 && EffectIndex == EFFECT_1)
@@ -1454,7 +1456,9 @@ bool SpellInfo::IsAffectedBySpellMod(SpellModifier const* mod) const
     if (!sScriptMgr->OnIsAffectedBySpellModCheck(affectSpell, this, mod))
         return true;
 
-    return IsAffected(affectSpell->SpellFamilyName, mod->mask);
+    bool affected = IsAffected(affectSpell->SpellFamilyName, mod->mask);
+    sScriptMgr->OnSpellModFamilyMask(affectSpell, this, mod, affected);
+    return affected;
 }
 
 bool SpellInfo::CanPierceImmuneAura(SpellInfo const* auraSpellInfo) const
@@ -2858,6 +2862,22 @@ int32 SpellInfo::GetMaxDuration() const
     if (!DurationEntry)
         return 0;
     return (DurationEntry->Duration[2] == -1) ? -1 : std::abs(DurationEntry->Duration[2]);
+}
+
+uint8 SpellInfo::CalcMaxAuraStacks(Unit* caster) const
+{
+    // Zero denotes an aura which cannot stack. A modifier must not make an
+    // unrelated, nonstacking helper stackable just because it shares a mask.
+    if (!StackAmount)
+        return 0;
+
+    float maximum = float(StackAmount);
+    if (caster)
+        if (Player* modOwner = caster->GetSpellModOwner())
+            modOwner->ApplySpellMod(Id, SPELLMOD_MAX_AURA_STACKS, maximum);
+
+    // Aura's stored stack count and the client update field are both uint8.
+    return uint8(std::clamp(maximum, 1.0f, 255.0f));
 }
 
 uint32 SpellInfo::CalcCastTime(Unit* caster, Spell* spell) const

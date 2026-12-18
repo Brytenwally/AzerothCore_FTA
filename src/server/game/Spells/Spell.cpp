@@ -723,6 +723,7 @@ Spell::Spell(Unit* caster, SpellInfo const* info, TriggerCastFlags triggerFlags,
     m_channelTargetEffectMask = 0;
 
     m_spellFlags = SPELL_FLAG_NORMAL;
+    m_scriptEventMask = 0;
 
     // Determine if spell can be reflected back to the caster
     // Patch 1.2 notes: Spell Reflection no longer reflects abilities
@@ -2709,6 +2710,9 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
         return;
 
     SpellMissInfo missInfo = target->missCondition;
+    // What OnSpellHitResult reports: a late miss or immunity, and the damage actually dealt.
+    SpellMissInfo scriptMissInfo = missInfo;
+    uint32 scriptDamageResult = 0;
 
     // Need init unitTarget by default unit (can changed in code on reflect)
     // Or on missInfo != SPELL_MISS_NONE unitTarget undefined (but need in trigger subsystem)
@@ -2769,6 +2773,7 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
         m_reflectionTargetPosition = Position();
         if (missInfo2 != SPELL_MISS_NONE)
         {
+            scriptMissInfo = missInfo2;
             if (missInfo2 != SPELL_MISS_MISS)
                 m_caster->SendSpellMiss(spellHitTarget, m_spellInfo->Id, missInfo2);
             m_damage = 0;
@@ -2916,6 +2921,7 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
         if (unitTarget->IsImmunedToDamage(caster, m_spellInfo))
         {
             m_damage = 0;
+            scriptMissInfo = SPELL_MISS_IMMUNE;
 
             // no packet found in sniffs
         }
@@ -2979,7 +2985,7 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
 
             procVictim |= PROC_FLAG_TAKEN_DAMAGE;
 
-            caster->DealSpellDamage(&damageInfo, true, this);
+            caster->DealSpellDamage(&damageInfo, true, this, &scriptDamageResult);
 
             // do procs after damage, eg healing effects
             // no need to check if target is alive, done in procdamageandspell
@@ -3092,6 +3098,10 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
 
         CallScriptAfterHitHandlers();
     }
+
+    sScriptMgr->OnSpellHitResult(this, spellHitTarget ? spellHitTarget : effectUnit,
+        uint8(scriptMissInfo == SPELL_MISS_NONE ? missInfo : scriptMissInfo), scriptDamageResult,
+        m_healing > 0 ? uint32(m_healing) : 0, target->crit);
 }
 
 SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleAura)
@@ -4129,6 +4139,8 @@ void Spell::_cast(bool skipCheck)
         modOwner->SetSpellModTakingSpell(this, true);
 
     PrepareScriptHitHandlers();
+
+    sScriptMgr->OnSpellBeforeEffects(this, m_caster, m_spellInfo);
 
     HandleLaunchPhase();
 
@@ -8959,6 +8971,7 @@ void Spell::DoAllEffectOnLaunchTarget(TargetInfo& targetInfo, float* multiplier)
     float critChance = caster->SpellDoneCritChance(unit, m_spellInfo, m_spellSchoolMask, m_attackType, false);
     critChance = unit->SpellTakenCritChance(caster, m_spellInfo, m_spellSchoolMask, critChance, m_attackType, false);
     targetInfo.crit = roll_chance_f(std::max(0.0f, critChance));
+    sScriptMgr->OnSpellCalculatedTarget(this, unit, targetInfo);
 }
 
 SpellCastResult Spell::CanOpenLock(uint32 effIndex, uint32 lockId, SkillType& skillId, int32& reqSkillValue, int32& skillValue)
@@ -9079,7 +9092,35 @@ void Spell::SetSpellValue(SpellValueMod mod, int32 value)
         case SPELLVALUE_MISCVALUE2:
             m_spellValue->MiscVal[2] = value;
             break;
+        case SPELLVALUE_MELEE_ATTACK_TYPE:
+            SetScriptMeleeAttackType(value);
+            break;
     }
+}
+
+void Spell::SetScriptWeaponDamageMultiplier(float multiplier)
+{
+    // Preserve fractional weapon percentages until the native weapon roll is
+    // scaled. Later changes would disagree with damage already calculated.
+    if ((m_spellState != SPELL_STATE_NULL && m_spellState != SPELL_STATE_PREPARING) ||
+        m_spellInfo->DmgClass != SPELL_DAMAGE_CLASS_MELEE ||
+        !m_spellInfo->HasEffect(SPELL_EFFECT_WEAPON_PERCENT_DAMAGE) ||
+        !std::isfinite(multiplier) || multiplier < 0.0f)
+        return;
+
+    m_scriptWeaponDamageMultiplier = multiplier;
+}
+
+void Spell::SetScriptMeleeAttackType(int32 attackType)
+{
+    // Unit::CastSpell supplies custom values before prepare. Changing hands
+    // later would disagree with the already prepared hit and proc context.
+    if (m_spellState != SPELL_STATE_NULL || m_spellInfo->DmgClass != SPELL_DAMAGE_CLASS_MELEE ||
+        (attackType != BASE_ATTACK && attackType != OFF_ATTACK))
+        return;
+
+    m_scriptMeleeAttackType = WeaponAttackType(attackType);
+    m_attackType = m_scriptMeleeAttackType;
 }
 
 void Spell::PrepareTargetProcessing()
@@ -9496,6 +9537,9 @@ void Spell::TriggerGlobalCooldown()
         else if (gcd > MAX_GCD)
             gcd = MAX_GCD;
     }
+
+    sScriptMgr->OnSpellGlobalCooldown(this, gcd);
+    gcd = std::max(gcd, 0);
 
     // Only players or controlled units have global cooldown
     if (m_caster->GetCharmInfo())

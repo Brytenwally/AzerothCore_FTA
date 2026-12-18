@@ -166,3 +166,10 @@ GlobalScript::GlobalScript(char const* name, std::vector<uint16> enabledHooks)
 }
 
 template class AC_GAME_API ScriptRegistry<GlobalScript>;
+
+void ScriptMgr::OnSpellModFamilyMask(SpellInfo const* affectSpell, SpellInfo const* checkSpell,
+    SpellModifier const* mod, bool& affected)
+{
+    CALL_ENABLED_HOOKS(GlobalScript, GLOBALHOOK_ON_SPELL_MOD_FAMILY_MASK,
+        script->OnSpellModFamilyMask(affectSpell, checkSpell, mod, affected));
+}

@@ -367,6 +367,7 @@ public:
     void EffectThreat(SpellEffIndex effIndex);
     void EffectHealMaxHealth(SpellEffIndex effIndex);
     void EffectInterruptCast(SpellEffIndex effIndex);
+    void EffectAscensionRestoreSpellCharges(SpellEffIndex effIndex);
     void EffectSummonObjectWild(SpellEffIndex effIndex);
     void EffectScriptEffect(SpellEffIndex effIndex);
     void EffectSanctuary(SpellEffIndex effIndex);
@@ -625,11 +626,33 @@ public:
     void CleanupTargetList();
 
     void SetSpellValue(SpellValueMod mod, int32 value);
+    void SetScriptMeleeAttackType(int32 attackType);
     SpellValue const* GetSpellValue() { return m_spellValue; }
 
     // xinef: moved to public
     void LoadScripts();
     std::list<TargetInfo>* GetUniqueTargetInfo() { return &m_UniqueTargetInfo; }
+
+    // CoA class scripts
+    WeaponAttackType GetScriptMeleeAttackType() const { return m_scriptMeleeAttackType; }
+    void SetScriptDamageEchoPercent(int32 percent) { m_scriptDamageEchoPercent = percent; }
+    int32 GetScriptDamageEchoPercent() const { return m_scriptDamageEchoPercent; }
+    void SetScriptExtraPowerSpent(uint32 amount) { m_scriptExtraPowerSpent = amount; }
+    uint32 GetScriptExtraPowerSpent() const { return m_scriptExtraPowerSpent; }
+    void SetScriptWeaponDamageMultiplier(float multiplier);
+    // Returns true the first time an event index is seen on this cast
+    bool TryMarkScriptEventHandled(uint8 eventIndex) const
+    {
+        if (eventIndex >= 32)
+            return false;
+
+        uint32 eventMask = 1u << eventIndex;
+        if (m_scriptEventMask & eventMask)
+            return false;
+
+        m_scriptEventMask |= eventMask;
+        return true;
+    }
     std::list<TargetInfo> const* GetUniqueTargetInfo() const { return &m_UniqueTargetInfo; }
 
     [[nodiscard]] uint32 GetTriggeredByAuraTickNumber() const { return m_triggeredByAuraSpell.tickNumber; }
@@ -663,12 +686,17 @@ public:
     //Spell data
     SpellSchoolMask m_spellSchoolMask;                  // Spell school (can be overwrite for some spells (wand shoot for example)
     WeaponAttackType m_attackType;                      // For weapon based attack
+    WeaponAttackType m_scriptMeleeAttackType = MAX_ATTACK; // CoA: hand chosen by SPELLVALUE_MELEE_ATTACK_TYPE
+    float m_scriptWeaponDamageMultiplier = 1.0f;        // CoA: scales the weapon percent of this cast
+    int32 m_scriptDamageEchoPercent = 0;                // CoA: script bookkeeping
+    uint32 m_scriptExtraPowerSpent = 0;                 // CoA: power spent above the base cost
     int32 m_powerCost;                                  // Calculated spell cost     initialized only in Spell::prepare
     int32 m_casttime;                                   // Calculated spell cast time initialized only in Spell::prepare
     int32 m_channeledDuration;                          // Calculated channeled spell duration in order to calculate correct pushback.
     bool m_canReflect;                                  // can reflect this spell?
 
     uint8 m_spellFlags;                                 // for spells whose target was changed in cast i.e. due to reflect
+    mutable uint32 m_scriptEventMask;                   // CoA: per-cast script event bookkeeping
 
     bool m_autoRepeat;
     uint8 m_runesState;

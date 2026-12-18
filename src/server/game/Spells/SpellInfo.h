@@ -358,6 +358,8 @@ public:
     uint32 AttributesEx6;
     uint32 AttributesEx7;
     uint32 AttributesCu;
+    bool AscensionFlatAfterWeaponPercent = false;          // CoA: weapon percent applies before the flat bonus
+    uint32 ChargeCategoryId = 0;                           // CoA: client spell charge category (set by mod-coa-classes)
     uint32 Stances;
     uint32 StancesNot;
     uint32 Targets;
@@ -547,6 +549,7 @@ public:
     uint32 GetMaxTicks() const;
 
     uint32 CalcCastTime(Unit* caster = nullptr, Spell* spell = nullptr) const;
+    uint8 CalcMaxAuraStacks(Unit* caster = nullptr) const;
     uint32 GetRecoveryTime() const;
 
     int32 CalcPowerCost(Unit const* caster, SpellSchoolMask schoolMask, Spell* spell = nullptr) const;

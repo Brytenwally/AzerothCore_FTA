@@ -49,6 +49,10 @@ enum UnitHook
     UNITHOOK_ON_BEFORE_KNOCKBACK,
     UNITHOOK_AFTER_SPELL_HEAL,
     UNITHOOK_ON_MELEE_HIT_REDIRECT,
+    UNITHOOK_ON_BLOCK,
+    UNITHOOK_ON_PERIODIC_DAMAGE_RESULT,
+    UNITHOOK_ON_AFTER_AURA_EFFECT_CALCULATE_AMOUNT,
+    UNITHOOK_MODIFY_SPELL_EFFECT_BASE_VALUE,
     UNITHOOK_END
 };
 
@@ -93,6 +97,20 @@ public:
     virtual void OnBeforeRollMeleeOutcomeAgainst(Unit const* /*attacker*/, Unit const* /*victim*/, WeaponAttackType /*attType*/, int32& /*attackerMaxSkillValueForLevel*/, int32& /*victimMaxSkillValueForLevel*/, int32& /*attackerWeaponSkill*/, int32& /*victimDefenseSkill*/, int32& /*crit_chance*/, int32& /*miss_chance*/, int32& /*dodge_chance*/, int32& /*parry_chance*/, int32& /*block_chance*/ ) {   };
 
     virtual void OnAuraApply(Unit* /*unit*/, Aura* /*aura*/) { }
+
+    // Called when the victim blocks a melee or ranged attack.
+    virtual void OnBlock(Unit* /*victim*/, Unit* /*attacker*/) { }
+
+    // Called after a periodic damage tick, with the damage actually dealt.
+    virtual void OnPeriodicDamageResult(Unit* /*target*/, Unit* /*attacker*/, uint32 /*damage*/, SpellInfo const* /*spellInfo*/) { }
+
+    // Runs after spell-specific calculations and before applying aura stacks.
+    virtual void OnAfterAuraEffectCalculateAmount(AuraEffect const* /*effect*/, Unit* /*caster*/,
+        int32& /*amount*/) { }
+
+    // Adjust the rolled, level-adjusted base before combo-point and effect modifiers.
+    virtual void ModifySpellEffectBaseValue(Unit const* /*caster*/, SpellInfo const* /*spellInfo*/,
+        uint8 /*effectIndex*/, float& /*value*/) { }
 
     virtual void OnAuraRemove(Unit* /*unit*/, AuraApplication* /*aurApp*/, AuraRemoveMode /*mode*/) { }
 

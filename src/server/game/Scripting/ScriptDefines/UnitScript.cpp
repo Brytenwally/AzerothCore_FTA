@@ -180,3 +180,26 @@ UnitScript::UnitScript(char const* name, bool addToScripts, std::vector<uint16> 
 }
 
 template class AC_GAME_API ScriptRegistry<UnitScript>;
+
+void ScriptMgr::OnBlock(Unit* victim, Unit* attacker)
+{
+    CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_ON_BLOCK, script->OnBlock(victim, attacker));
+}
+
+void ScriptMgr::OnPeriodicDamageResult(Unit* target, Unit* attacker, uint32 damage, SpellInfo const* spellInfo)
+{
+    CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_ON_PERIODIC_DAMAGE_RESULT, script->OnPeriodicDamageResult(target, attacker, damage, spellInfo));
+}
+
+void ScriptMgr::OnAfterAuraEffectCalculateAmount(AuraEffect const* effect, Unit* caster, int32& amount)
+{
+    CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_ON_AFTER_AURA_EFFECT_CALCULATE_AMOUNT,
+        script->OnAfterAuraEffectCalculateAmount(effect, caster, amount));
+}
+
+void ScriptMgr::ModifySpellEffectBaseValue(Unit const* caster, SpellInfo const* spellInfo,
+    uint8 effectIndex, float& value)
+{
+    CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_MODIFY_SPELL_EFFECT_BASE_VALUE,
+        script->ModifySpellEffectBaseValue(caster, spellInfo, effectIndex, value));
+}

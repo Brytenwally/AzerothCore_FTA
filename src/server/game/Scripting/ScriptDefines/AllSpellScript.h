@@ -37,6 +37,11 @@ enum AllSpellHook
     ALLSPELLHOOK_ON_CAST_CANCEL,
     ALLSPELLHOOK_ON_CAST,
     ALLSPELLHOOK_ON_PREPARE,
+    ALLSPELLHOOK_ON_BEFORE_EFFECTS,
+    ALLSPELLHOOK_ON_CALCULATED_TARGET,
+    ALLSPELLHOOK_ON_HIT_RESULT,
+    ALLSPELLHOOK_ON_SUCCESSFUL_INTERRUPT,
+    ALLSPELLHOOK_ON_GLOBAL_COOLDOWN,
     ALLSPELLHOOK_END
 };
 
@@ -101,6 +106,22 @@ public:
     virtual void OnSpellCastCancel(Spell* /*spell*/, Unit* /*caster*/, SpellInfo const* /*spellInfo*/, bool /*bySelf*/) { }
 
     virtual void OnSpellCast(Spell* /*spell*/, Unit* /*caster*/, SpellInfo const* /*spellInfo*/, bool /*skipCheck*/) { }
+
+    // Called after the cast is paid for and before its launch phase runs the effects.
+    virtual void OnSpellBeforeEffects(Spell* /*spell*/, Unit* /*caster*/, SpellInfo const* /*spellInfo*/) { }
+
+    // Called when a unit target's hit result and crit roll are known, before any effect runs on it.
+    virtual void OnSpellCalculatedTarget(Spell* /*spell*/, Unit* /*target*/, TargetInfo& /*targetInfo*/) { }
+
+    // Called after all effects ran on a unit target: the final miss result, the damage actually dealt and the healing.
+    virtual void OnSpellHitResult(Spell* /*spell*/, Unit* /*target*/, uint8 /*missInfo*/,
+        uint32 /*damage*/, uint32 /*healing*/, bool /*critical*/) { }
+
+    // Called when an interrupt effect stopped at least one of the target's casts.
+    virtual void OnSpellSuccessfulInterrupt(Spell* /*spell*/, Unit* /*target*/) { }
+
+    // Called after the global cooldown of a cast is computed; duration may be changed
+    virtual void OnSpellGlobalCooldown(Spell* /*spell*/, int32& /*duration*/) { }
 
     virtual void OnSpellPrepare(Spell* /*spell*/, Unit* /*caster*/, SpellInfo const* /*spellInfo*/) { }
 };

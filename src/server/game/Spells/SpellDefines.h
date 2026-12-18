@@ -103,7 +103,8 @@ enum SpellModOp
     SPELLMOD_VALUE_MULTIPLIER       = 27,
     SPELLMOD_RESIST_DISPEL_CHANCE   = 28,
     SPELLMOD_CRIT_DAMAGE_BONUS_2    = 29, //one not used spell
-    SPELLMOD_SPELL_COST_REFUND_ON_FAIL = 30
+    SPELLMOD_SPELL_COST_REFUND_ON_FAIL = 30,
+    SPELLMOD_MAX_AURA_STACKS        = 31  // CoA: maximum stacks of an already stackable aura
 };
 
 #define MAX_SPELLMOD 32
@@ -121,6 +122,7 @@ enum SpellValueMod
     SPELLVALUE_MISCVALUE0,
     SPELLVALUE_MISCVALUE1,
     SPELLVALUE_MISCVALUE2,
+    SPELLVALUE_MELEE_ATTACK_TYPE,   // CoA: BASE_ATTACK or OFF_ATTACK for melee spells
 };
 
 enum SpellFacingFlags

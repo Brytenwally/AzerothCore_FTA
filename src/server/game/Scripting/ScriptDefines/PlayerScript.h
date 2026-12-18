@@ -225,6 +225,8 @@ enum PlayerHook
     PLAYERHOOK_ON_AFTER_UPDATE,          // mod-playerbots
     PLAYERHOOK_ON_BEFORE_PETITION_SIGN,  // mod-playerbots
     PLAYERHOOK_ON_CREATURE_KILL_CREDIT,  // mod-playerbots
+    PLAYERHOOK_ON_TEMPORARY_SPELL_REPLACEMENT_NOTICE, // CoA classes
+    PLAYERHOOK_ON_TEMPORARY_SPELL_REMOVE_NOTICE,      // CoA classes
     PLAYERHOOK_END
 };
 
@@ -901,6 +903,15 @@ public:
 
     // mod-playerbots: called for each player given kill credit for a creature
     virtual void OnPlayerCreatureKillCredit(Player* /*player*/, Creature* /*killed*/) { }
+
+    // CoA classes: called just before (sent false) and after (sent true) the client is told a spell
+    // is temporarily replaced by another
+    virtual void OnPlayerTemporarySpellReplacementNotice(Player* /*player*/, uint32 /*previous*/,
+        uint32 /*replacement*/, bool /*sent*/) { }
+
+    // CoA classes: called just before (sent false) and after (sent true) SMSG_REMOVED_SPELL tells the
+    // client a temporary spell is gone
+    virtual void OnPlayerTemporarySpellRemoveNotice(Player* /*player*/, uint32 /*spellId*/, bool /*sent*/) { }
 };
 
 #endif

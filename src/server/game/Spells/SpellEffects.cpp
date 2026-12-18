@@ -391,7 +391,7 @@ pEffect SpellEffects[TOTAL_SPELL_EFFECTS] =
     &Spell::EffectNULL,                                     //184 CoA effect, handler not ported yet
     &Spell::EffectNULL,                                     //185 CoA effect, handler not ported yet
     &Spell::EffectNULL,                                     //186 CoA effect, handler not ported yet
-    &Spell::EffectNULL,                                     //187 CoA effect, handler not ported yet
+    &Spell::EffectAscensionRestoreSpellCharges,             //187 SPELL_EFFECT_ASCENSION_RESTORE_SPELL_CHARGES
     &Spell::EffectNULL,                                     //188 CoA effect, handler not ported yet
     &Spell::EffectNULL,                                     //189 CoA effect, handler not ported yet
     &Spell::EffectNULL,                                     //190 CoA effect, handler not ported yet
@@ -4163,6 +4163,15 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
         weaponDamage = m_caster->CalculateDamage(m_attackType, normalized, isPhysical);
     }
 
+    weaponDamagePercentMod *= m_scriptWeaponDamageMultiplier;
+
+    // CoA: apply the weapon percent before the flat bonus is added
+    if (m_spellInfo->AscensionFlatAfterWeaponPercent)
+    {
+        ApplyPct(weaponDamage, weaponDamagePercentMod);
+        weaponDamagePercentMod = 100.0f;
+    }
+
     // Sequence is important
     for (int j = 0; j < MAX_SPELL_EFFECTS; ++j)
     {
@@ -4247,6 +4256,17 @@ void Spell::EffectHealMaxHealth(SpellEffIndex /*effIndex*/)
     m_healing += addhealth;
 }
 
+void Spell::EffectAscensionRestoreSpellCharges(SpellEffIndex effIndex)
+{
+    if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET || damage <= 0)
+        return;
+
+    Unit* target = unitTarget ? unitTarget : m_caster;
+    if (Player* player = target ? target->ToPlayer() : nullptr)
+        if (m_spellInfo->Effects[effIndex].MiscValue > 0)
+            player->RestoreSpellChargeCategory(uint32(m_spellInfo->Effects[effIndex].MiscValue), uint32(damage));
+}
+
 void Spell::EffectInterruptCast(SpellEffIndex effIndex)
 {
     if (effectHandleMode != SPELL_EFFECT_HANDLE_LAUNCH_TARGET)
@@ -4258,6 +4278,7 @@ void Spell::EffectInterruptCast(SpellEffIndex effIndex)
     /// @todo: not all spells that used this effect apply cooldown at school spells
     // also exist case: apply cooldown to interrupted cast only and to all spells
     // there is no CURRENT_AUTOREPEAT_SPELL spells that can be interrupted
+    bool interrupted = false;
     for (uint32 i = CURRENT_FIRST_NON_MELEE_SPELL; i < CURRENT_AUTOREPEAT_SPELL; ++i)
     {
         if (Spell* spell = unitTarget->GetCurrentSpell(CurrentSpellTypes(i)))
@@ -4277,9 +4298,12 @@ void Spell::EffectInterruptCast(SpellEffIndex effIndex)
                 }
                 ExecuteLogEffectInterruptCast(effIndex, unitTarget, curSpellInfo->Id);
                 unitTarget->InterruptSpell(CurrentSpellTypes(i), false);
+                interrupted = true;
             }
         }
     }
+    if (interrupted)
+        sScriptMgr->OnSpellSuccessfulInterrupt(this, unitTarget);
 }
 
 void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
