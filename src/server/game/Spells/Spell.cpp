@@ -5663,7 +5663,7 @@ void Spell::TakePower()
 
 void Spell::TakeAmmo()
 {
-    // CoA classes and Hero do not consume projectile stacks.
+    // CoA classes do not consume projectile stacks.
     if (m_caster->IsPlayer() && !UsesProjectileAmmo(m_caster->getClass()))
         return;
 
@@ -8130,7 +8130,7 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
                     if (!pItem || pItem->IsBroken())
                         return SPELL_FAILED_EQUIPPED_ITEM;
 
-                    // CoA classes and Hero do not require or consume projectile stacks.
+                    // CoA classes do not require or consume projectile stacks.
                     if (!UsesProjectileAmmo(m_caster->getClass()))
                         break;
 

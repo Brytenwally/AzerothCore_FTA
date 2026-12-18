@@ -619,7 +619,8 @@ struct _Socket
 constexpr uint32 GetItemAllowableClassMask(uint32 classMask)
 {
     constexpr uint32 ascensionClassMask = 0xFFFFF800u;
-    constexpr uint32 classlessClassMask = 0x00000200u; // Reserved Ascension class ID 10.
+    // CoA data marks items for every CoA class with only the class 10 bit (CoA's classless Hero, unused on FTA).
+    constexpr uint32 classlessClassMask = 0x00000200u;
 
     if (classMask == classlessClassMask)
         return classMask | ascensionClassMask;

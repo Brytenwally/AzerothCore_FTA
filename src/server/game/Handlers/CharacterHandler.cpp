@@ -306,7 +306,8 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
     }
 
     ChrClassesEntry const* classEntry = sChrClassesStore.LookupEntry(createInfo->Class);
-    if (!classEntry)
+    // Class 10 is CoA's classless Hero, which FTA does not use, even if the client's DBCs list it.
+    if (!classEntry || createInfo->Class == 10)
     {
         SendCharCreate(CHAR_CREATE_FAILED);
         LOG_ERROR("network.opcode", "Class ({}) not found in DBC while creating new char for account (ID: {}): wrong DBC files or cheater?", createInfo->Class, GetAccountId());

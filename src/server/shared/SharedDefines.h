@@ -157,7 +157,7 @@ enum Classes
     CLASS_SHAMAN         = 7,  // TITLE Shaman
     CLASS_MAGE           = 8,  // TITLE Mage
     CLASS_WARLOCK        = 9,  // TITLE Warlock
-    CLASS_HERO           = 10, // TITLE Hero
+    //CLASS_UNK          = 10, // CoA's classless Hero, not used on FTA
     CLASS_DRUID          = 11, // TITLE Druid
     CLASS_BARBARIAN      = 12, // TITLE Barbarian
     CLASS_WITCH_DOCTOR   = 13, // TITLE Witch Doctor
@@ -185,7 +185,7 @@ enum Classes
 // max+1 for player class
 #define MAX_CLASSES       33
 
-// Every client class bit, including Ascension's classless Hero (ID 10).
+// Every class bit. Class 10 is never created on FTA (it has no character creation data), so its bit is harmless.
 #define CLASSMASK_ALL_PLAYABLE 0xFFFFFFFFu
 
 constexpr bool IsAscensionClass(uint8 classId)
@@ -195,7 +195,7 @@ constexpr bool IsAscensionClass(uint8 classId)
 
 constexpr bool UsesProjectileAmmo(uint8 classId)
 {
-    return classId != CLASS_HERO && !IsAscensionClass(classId);
+    return !IsAscensionClass(classId);
 }
 
 // Several WotLK formulas have hard-coded per-class constants rather than DBC
@@ -204,7 +204,6 @@ constexpr Classes GetLegacyClassForCustomClass(Classes playerClass)
 {
     switch (playerClass)
     {
-        case CLASS_HERO:          return CLASS_DRUID;
         case CLASS_BARBARIAN:     return CLASS_ROGUE;
         case CLASS_WITCH_DOCTOR:  return CLASS_SHAMAN;
         case CLASS_DEMON_HUNTER:  return CLASS_ROGUE;
@@ -236,7 +235,7 @@ constexpr uint32 ExpandLegacyClassMask(uint32 classMask)
     if (classMask & 0xFFFFF800u)
         return classMask;
 
-    // A mask naming every WotLK class predates Hero and means every class.
+    // A mask naming every WotLK class means every class, CoA classes included.
     constexpr uint32 wotlkPlayableMask = 0x5FFu;
     if ((classMask & wotlkPlayableMask) == wotlkPlayableMask)
         return CLASSMASK_ALL_PLAYABLE;
