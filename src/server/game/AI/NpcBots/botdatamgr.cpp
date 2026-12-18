@@ -3489,6 +3489,9 @@ BotEquipResult BotDataMgr::ChangeAltBotEquipment(Creature* bot, Player* owner, u
 
 void BotDataMgr::Update(uint32 diff)
 {
+    if (!BotCfg::IsNpcBotModEnabled())
+        return;
+
     botSpawnEvents.Update(diff);
     for (auto& [_, events] : botBGJoinEvents)
         events.Update(diff);

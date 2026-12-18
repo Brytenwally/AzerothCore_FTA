@@ -5316,6 +5316,10 @@ Respawn.ForceCompatibilityMode = 0
 #
 #    NpcBot.Enable
 #        Description: Enables NpcBot system.
+#                     0 turns NPCBots off completely, for servers that only want Playerbots: no NPCBot is
+#                     spawned, no wandering bot is generated, bot givers do not hire, and the .npcbot commands
+#                     are not registered. Existing NPCBots stay in the database and come back when set to 1.
+#                     Read at startup only: restart the server after changing it.
 #        Default:     1 - enable
 #                     0 - disable
 

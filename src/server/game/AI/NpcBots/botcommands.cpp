@@ -656,6 +656,10 @@ public:
 
     ChatCommandTable GetCommands() const override
     {
+        // With NPCBots turned off there are no bots to command: register no .npcbot commands at all.
+        if (!sConfigMgr->GetOption<bool>("NpcBot.Enable", true))
+            return {};
+
         static ChatCommandTable npcbotLogCommandTable =
         {
             //{ "testwrite",  HandleNpcBotLogTestWriteCommand,        rbac::RBAC_PERM_COMMAND_NPCBOT_DUMP_WRITE,         Console::Yes },

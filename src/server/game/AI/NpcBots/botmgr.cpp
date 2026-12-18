@@ -247,6 +247,15 @@ void BotMgr::Initialize()
     BotCfg::ReloadConfig();
     BotLogger::Log(NPCBOT_LOG_SYSTEM_START, uint32(0), std::string_view{ GitRevision::GetFileVersionStr() }.substr(0, MAX_BOT_LOG_PARAM_LENGTH));
 
+    // NpcBot.Enable = 0 turns NPCBots off completely: bot data is read (other systems look it up) but no bot is
+    // spawned, no wandering bot is generated and no bot is put back into a group.
+    if (!BotCfg::IsNpcBotModEnabled())
+    {
+        BotDataMgr::LoadNpcBots(false);
+        BOT_LOG_INFO("server.loading", ">> NPCBots system disabled (NpcBot.Enable = 0): no bots spawned");
+        return;
+    }
+
     BotDataMgr::LoadNpcBots();
     BotDataMgr::LoadWanderMap();
     BotDataMgr::GenerateWanderingBots();
