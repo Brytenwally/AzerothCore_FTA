@@ -42,6 +42,11 @@ enum AllSpellHook
     ALLSPELLHOOK_ON_HIT_RESULT,
     ALLSPELLHOOK_ON_SUCCESSFUL_INTERRUPT,
     ALLSPELLHOOK_ON_GLOBAL_COOLDOWN,
+    ALLSPELLHOOK_ON_SUCCESSFUL_STEAL,
+    ALLSPELLHOOK_ON_CRIT_CHANCE,
+    ALLSPELLHOOK_ON_INTERRUPT_DURATION,
+    ALLSPELLHOOK_ON_SUCCESSFUL_DISPEL,
+    ALLSPELLHOOK_ON_GUARDIAN_SUMMONED,
     ALLSPELLHOOK_END
 };
 
@@ -122,6 +127,22 @@ public:
 
     // Called after the global cooldown of a cast is computed; duration may be changed
     virtual void OnSpellGlobalCooldown(Spell* /*spell*/, int32& /*duration*/) { }
+
+    // CoA: the duration of a successful interrupt's school lockout
+    virtual void OnSpellInterruptDuration(Spell* /*spell*/, Unit* /*target*/, int32& /*duration*/) { }
+
+    // CoA: a completed beneficial-aura steal, after its success list was applied
+    virtual void OnSpellSuccessfulSteal(Spell* /*spell*/, Unit* /*target*/, uint32 /*count*/) { }
+
+    // CoA: one dispel effect completed, after its successful removals were applied
+    virtual void OnSpellSuccessfulDispel(Spell* /*spell*/, Unit* /*target*/, SpellEffIndex /*effect*/,
+        uint32 /*count*/) { }
+
+    // CoA: after caster critical chance, before target resistance and the roll
+    virtual void OnSpellCritChance(Spell* /*spell*/, Unit* /*target*/, float& /*chance*/) { }
+
+    // CoA: once per guardian Spell::SummonGuardian creates, after its level and stats are set
+    virtual void OnGuardianSummoned(Spell* /*spell*/, TempSummon* /*summon*/) { }
 
     virtual void OnSpellPrepare(Spell* /*spell*/, Unit* /*caster*/, SpellInfo const* /*spellInfo*/) { }
 };

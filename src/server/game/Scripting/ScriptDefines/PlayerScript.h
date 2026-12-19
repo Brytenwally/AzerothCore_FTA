@@ -227,6 +227,10 @@ enum PlayerHook
     PLAYERHOOK_ON_CREATURE_KILL_CREDIT,  // mod-playerbots
     PLAYERHOOK_ON_TEMPORARY_SPELL_REPLACEMENT_NOTICE, // CoA classes
     PLAYERHOOK_ON_TEMPORARY_SPELL_REMOVE_NOTICE,      // CoA classes
+    PLAYERHOOK_ON_NORMALIZE_ACTION_BUTTON_SPELL,
+    PLAYERHOOK_ON_SPELL_CHARGE_CONSUMED,
+    PLAYERHOOK_ON_SPELL_COOLDOWN_CALCULATED,
+    PLAYERHOOK_ON_MODIFY_ENVIRONMENTAL_DAMAGE,
     PLAYERHOOK_END
 };
 
@@ -912,6 +916,19 @@ public:
     // CoA classes: called just before (sent false) and after (sent true) SMSG_REMOVED_SPELL tells the
     // client a temporary spell is gone
     virtual void OnPlayerTemporarySpellRemoveNotice(Player* /*player*/, uint32 /*spellId*/, bool /*sent*/) { }
+
+    // CoA: the spell an action button stores (loading: read from the database)
+    virtual void OnPlayerNormalizeActionButtonSpell(Player* /*player*/, uint32& /*action*/, bool /*loading*/) { }
+
+    // CoA: a spell charge was spent; recoveryMs after cooldown modifiers
+    virtual void OnPlayerSpellChargeConsumed(Player* /*player*/, SpellInfo const* /*spellInfo*/, Spell* /*spell*/, uint32 /*recoveryMs*/, uint64 /*nowEpochMs*/) { }
+
+    // CoA: a spell's personal cooldown after modifiers
+    virtual void OnPlayerSpellCooldownCalculated(Player* /*player*/, SpellInfo const* /*spellInfo*/, Spell* /*spell*/, uint32 /*recoveryMs*/) { }
+
+    // CoA: environmental damage before it is dealt; absorb is what the client is told
+    virtual void OnPlayerModifyEnvironmentalDamage(Player* /*player*/, uint32 /*type*/, uint32& /*damage*/,
+        uint32& /*absorb*/) { }
 };
 
 #endif

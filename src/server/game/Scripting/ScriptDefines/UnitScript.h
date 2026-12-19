@@ -53,6 +53,12 @@ enum UnitHook
     UNITHOOK_ON_PERIODIC_DAMAGE_RESULT,
     UNITHOOK_ON_AFTER_AURA_EFFECT_CALCULATE_AMOUNT,
     UNITHOOK_MODIFY_SPELL_EFFECT_BASE_VALUE,
+    UNITHOOK_CAN_UNIT_ATTACK,
+    UNITHOOK_CAN_UNIT_ASSIST,
+    UNITHOOK_SPELL_MAGNET_TARGET,
+    UNITHOOK_ON_HEALTH_CHANGED,
+    UNITHOOK_ON_UPDATE_RUN_SPEED,
+    UNITHOOK_ON_BEFORE_HEAL_ABSORB,
     UNITHOOK_END
 };
 
@@ -91,6 +97,16 @@ public:
     // Called when Heal is Recieved
     virtual void ModifyHealReceived(Unit* /*target*/, Unit* /*healer*/, uint32& /*heal*/, SpellInfo const* /*spellInfo*/) { }
 
+    // CoA: same as ModifyHealReceived, with the unit that receives the heal named
+    virtual void ModifyHealReceivedFor(Unit* /*recipient*/, Unit* first, Unit* second, uint32& heal,
+        SpellInfo const* spellInfo)
+    {
+        ModifyHealReceived(first, second, heal, spellInfo);
+    }
+
+    // CoA: called before heal absorbs are applied
+    virtual void OnBeforeHealAbsorb(HealInfo& /*healInfo*/) { }
+
     //Called when Damage is Dealt
     virtual uint32 DealDamage(Unit* /*AttackerUnit*/, Unit* /*pVictim*/, uint32 damage, DamageEffectType /*damagetype*/) { return damage; }
 
@@ -111,6 +127,22 @@ public:
     // Adjust the rolled, level-adjusted base before combo-point and effect modifiers.
     virtual void ModifySpellEffectBaseValue(Unit const* /*caster*/, SpellInfo const* /*spellInfo*/,
         uint8 /*effectIndex*/, float& /*value*/) { }
+
+    // CoA: run speed modifiers before slows are applied
+    virtual void OnUnitUpdateRunSpeed(Unit* /*unit*/, int32& /*mainSpeedMod*/, float& /*stackBonus*/,
+        float& /*nonStackBonus*/) { }
+
+    // CoA: return false to forbid attacking or assisting the target
+    [[nodiscard]] virtual bool CanUnitAttack(Unit const* /*attacker*/, Unit const* /*target*/,
+        SpellInfo const* /*spell*/) { return true; }
+    [[nodiscard]] virtual bool CanUnitAssist(Unit const* /*assister*/, Unit const* /*target*/,
+        SpellInfo const* /*spell*/) { return true; }
+
+    // CoA: a unit that takes the spell in place of the victim, or nullptr
+    virtual Unit* SpellMagnetTarget(Unit* /*attacker*/, Unit* /*victim*/, SpellInfo const* /*spell*/, bool& /*ignoreM2Los*/) { return nullptr; }
+
+    // CoA: after a unit's health changed
+    virtual void OnHealthChanged(Unit* /*unit*/) { }
 
     virtual void OnAuraRemove(Unit* /*unit*/, AuraApplication* /*aurApp*/, AuraRemoveMode /*mode*/) { }
 

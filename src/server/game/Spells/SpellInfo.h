@@ -340,6 +340,16 @@ private:
 
 };
 
+// CoA: battleground catch-up channels a spell is excluded from.
+enum BattlegroundCatchUpSkipMask : uint8
+{
+    BG_CATCH_UP_SKIP_NONE   = 0x0,
+    BG_CATCH_UP_SKIP_DAMAGE = 0x1,
+    BG_CATCH_UP_SKIP_HEAL   = 0x2,
+    BG_CATCH_UP_SKIP_ABSORB = 0x4,
+    BG_CATCH_UP_SKIP_ALL    = BG_CATCH_UP_SKIP_DAMAGE | BG_CATCH_UP_SKIP_HEAL | BG_CATCH_UP_SKIP_ABSORB
+};
+
 class AC_GAME_API SpellInfo
 {
 friend class SpellMgr;
@@ -358,8 +368,25 @@ public:
     uint32 AttributesEx6;
     uint32 AttributesEx7;
     uint32 AttributesCu;
-    bool AscensionFlatAfterWeaponPercent = false;          // CoA: weapon percent applies before the flat bonus
-    uint32 ChargeCategoryId = 0;                           // CoA: client spell charge category (set by mod-coa-classes)
+    // CoA (Conquest of Azeroth classes): set only by mod-coa-classes.
+    bool AscensionFlatAfterWeaponPercent = false;          // weapon percent applies before the flat bonus
+    bool UseRangedAttackPowerForDamage = false;            // damage AP coefficients read ranged attack power
+    bool UsesMaxHealthForCost = false;                     // CoA: percent health costs use maximum health
+    bool UsesMaxManaForCost = false;                       // percent mana costs use maximum mana
+    bool AscensionIgnoreAbsorbAndResistance = false;
+    bool AscensionIgnoreAbsorb = false;
+    bool AscensionTargetAuraStateOnlyPrimary = false;      // TargetAuraState checks the explicit target only
+    bool AscensionInheritsResolvedAmount = false;          // amount is already final; skip done/taken bonuses
+    bool AscensionInheritsPowerScaling = false;
+    uint8 AscensionBattlegroundCatchUpSkip = BG_CATCH_UP_SKIP_NONE;
+    bool IgnoreSpellLevelPenalty = false;
+    bool IsDeprecatedForPlayers = false;
+    // Spell charges defined on the spell (FTA builds a charge pool from them,
+    // see SpellMgr::LoadSpellChargeDefinitions). Key: the pool's spell id.
+    uint32 ChargeRecoveryKey = 0;
+    uint32 ChargeCategoryId = 0;                           // client spell charge category
+    uint32 ChargeRecoveryTime = 0;
+    uint8 MaxCharges = 0;
     uint32 Stances;
     uint32 StancesNot;
     uint32 Targets;

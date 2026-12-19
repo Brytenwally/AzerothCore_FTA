@@ -24,6 +24,63 @@
 
 // Recovery deadlines use a monotonic millisecond clock. Each spent charge
 // recharges independently; deadlines stay sorted so the next return is first.
+// CoA classes: one charge pool as a value, the form mod-coa-classes reads and
+// writes. NextRecovery is wall-clock time in ms since the epoch (0 when full).
+struct SpellChargeSnapshot
+{
+    uint32_t Available = 0;
+    uint64_t NextRecovery = 0;
+    uint32_t RecoveryTime = 0;
+
+    // CoA: the same arithmetic as CoA's SpellChargeState (wall clock milliseconds)
+    void Update(uint32_t maximum, uint64_t now)
+    {
+        Available = std::min(Available, maximum);
+        if (Available == maximum)
+        {
+            NextRecovery = 0;
+            return;
+        }
+
+        // A partial pool without a recovery deadline cannot make progress: fill it.
+        if (!RecoveryTime || !NextRecovery)
+        {
+            Available = maximum;
+            NextRecovery = 0;
+            return;
+        }
+
+        if (NextRecovery > now)
+            return;
+
+        uint64_t recovered = std::min<uint64_t>(maximum - Available, 1 + (now - NextRecovery) / RecoveryTime);
+        Available += static_cast<uint32_t>(recovered);
+        NextRecovery = Available == maximum ? 0 : NextRecovery + recovered * RecoveryTime;
+    }
+
+    bool Consume(uint32_t maximum, uint32_t recovery, uint64_t now)
+    {
+        Update(maximum, now);
+        if (!Available || !recovery)
+            return false;
+        if (Available == maximum)
+        {
+            RecoveryTime = recovery;
+            NextRecovery = now + recovery;
+        }
+        --Available;
+        return true;
+    }
+
+    void Restore(uint32_t maximum, uint32_t count, uint64_t now)
+    {
+        Update(maximum, now);
+        Available += std::min(count, maximum - Available);
+        if (Available == maximum)
+            NextRecovery = 0;
+    }
+};
+
 class SpellChargeState
 {
 public:

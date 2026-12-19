@@ -882,6 +882,8 @@ uint32 Player::EnvironmentalDamage(EnviromentalDamage type, uint32 damage)
             break;
     }
 
+    sScriptMgr->OnPlayerModifyEnvironmentalDamage(this, type, damage, absorb); // CoA
+
     Unit::DealDamageMods(this, damage, &absorb);
 
     WorldPackets::CombatLog::EnvironmentalDamageLog packet;
@@ -3600,8 +3602,14 @@ bool Player::IsNeedCastPassiveSpellAtLearn(SpellInfo const* spellInfo) const
             (!form && spellInfo->HasAttribute(SPELL_ATTR2_ALLOW_WHILE_NOT_SHAPESHIFTED)));
 }
 
-void Player::learnSpell(uint32 spellId, bool temporary /*= false*/, bool learnFromSkill /*= false*/)
+void Player::learnSpell(uint32 spellId, bool temporary /*= false*/, bool learnFromSkill /*= false*/, bool announce /*= true*/)
 {
+    // CoA classes never learn spells marked deprecated for players
+    if (IsAscensionClass(getClass()))
+        if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId))
+            if (spellInfo->IsDeprecatedForPlayers)
+                return;
+
     // Xinef: don't allow to learn active spell once more
     if (HasActiveSpell(spellId))
     {
@@ -3622,7 +3630,7 @@ void Player::learnSpell(uint32 spellId, bool temporary /*= false*/, bool learnFr
         }
 
         // A learning hook can supersede this spell; do not reintroduce an inactive spell on the client.
-        if (IsInWorld() && HasActiveSpell(spellId))
+        if (announce && IsInWorld() && HasActiveSpell(spellId))
             SendLearnPacket(spellId, true);
     }
 
@@ -3949,6 +3957,60 @@ void Player::RestoreSpellCharge(uint32 spellId, uint32 count)
 
     m_spellChargeStatePending.insert(definition->SpellId);
     m_spellChargeCooldownPending.insert(definition->SpellId);
+}
+
+SpellChargeSnapshot Player::GetSpellCharges(SpellInfo const* spellInfo) const
+{
+    SpellChargeSnapshot snapshot{spellInfo->MaxCharges, 0, spellInfo->ChargeRecoveryTime};
+    SpellChargeDefinition const* definition = sSpellMgr->GetSpellChargeDefinition(spellInfo->Id);
+    if (!definition)
+        return snapshot;
+
+    snapshot.Available = definition->MaxCharges;
+    if (definition->RecoveryTime)
+        snapshot.RecoveryTime = definition->RecoveryTime;
+
+    auto itr = m_spellCharges.find(definition->SpellId);
+    if (itr == m_spellCharges.end())
+        return snapshot;
+
+    int64 now = GetSpellChargeTime();
+    snapshot.Available = itr->second.Available(now);
+    for (SpellChargeState::Recovery const& recovery : itr->second.Recoveries())
+    {
+        if (recovery.End <= now)
+            continue;
+        snapshot.NextRecovery = uint64(GetSpellChargeWallTime() + (recovery.End - now));
+        snapshot.RecoveryTime = recovery.Duration;
+        break;
+    }
+    return snapshot;
+}
+
+bool Player::HasStoredSpellCharges(SpellInfo const* spellInfo) const
+{
+    SpellChargeDefinition const* definition = spellInfo ? sSpellMgr->GetSpellChargeDefinition(spellInfo->Id) : nullptr;
+    return definition && m_spellCharges.find(definition->SpellId) != m_spellCharges.end();
+}
+
+bool Player::SetSpellCharges(SpellInfo const* spellInfo, SpellChargeSnapshot const& state)
+{
+    SpellChargeDefinition const* definition = spellInfo ? sSpellMgr->GetSpellChargeDefinition(spellInfo->Id) : nullptr;
+    if (!definition || state.Available > definition->MaxCharges || !state.RecoveryTime ||
+        state.RecoveryTime > DAY * IN_MILLISECONDS ||
+        (state.Available == definition->MaxCharges ? state.NextRecovery != 0 : state.NextRecovery == 0))
+        return false;
+
+    int64 now = GetSpellChargeTime();
+    int64 firstEnd = now + (int64(state.NextRecovery) - GetSpellChargeWallTime());
+    SpellChargeState charges(definition->MaxCharges);
+    for (uint32 missing = 0; missing < uint32(definition->MaxCharges - state.Available); ++missing)
+        charges.Restore(firstEnd + int64(missing) * state.RecoveryTime, state.RecoveryTime);
+    m_spellCharges.insert_or_assign(definition->SpellId, std::move(charges));
+
+    m_spellChargeStatePending.insert(definition->SpellId);
+    m_spellChargeCooldownPending.insert(definition->SpellId);
+    return true;
 }
 
 void Player::RestoreSpellChargeCategory(uint32 categoryId, uint32 count)
@@ -7532,6 +7594,9 @@ void Player::_ApplyItemBonuses(ItemTemplate const* proto, uint8 slot, bool apply
                     break;
             }
         }
+        // CoA: track the base armor each armor subclass contributes
+        if (modType == BASE_VALUE && proto->SubClass < MAX_ITEM_SUBCLASS_ARMOR)
+            m_itemArmorBySubclass[proto->SubClass] += apply ? float(armor) : -float(armor);
         HandleStatFlatModifier(UNIT_MOD_ARMOR, modType, float(armor), apply);
     }
 
@@ -10633,7 +10698,8 @@ void Player::AddSpellMod(SpellModifier* mod, bool apply)
             _mask[i++] = 0;
 
         _mask[i] = uint32(1) << (eff - (32 * i));
-        if (mod->mask & _mask)
+        // CoA's server-side operations are never sent to the client
+        if (mod->op < MAX_CLIENT_SPELLMOD && (mod->mask & _mask))
         {
             int32 val = 0;
             for (SpellModContainer::iterator itr = m_spellMods[mod->op].begin(); itr != m_spellMods[mod->op].end(); ++itr)
@@ -11739,6 +11805,9 @@ void Player::AddSpellAndCategoryCooldowns(SpellInfo const* spellInfo, uint32 ite
         if (rec < 0) rec = 0;
         if (catrec < 0) catrec = 0;
 
+        if (spell && !itemId)
+            sScriptMgr->OnPlayerSpellCooldownCalculated(this, spellInfo, spell, uint32(rec)); // CoA
+
         // no cooldown after applying spell mods
         if (rec == 0 && catrec == 0 && !chargeDefinition)
             return;
@@ -11754,6 +11823,7 @@ void Player::AddSpellAndCategoryCooldowns(SpellInfo const* spellInfo, uint32 ite
         auto [itr, inserted] = m_spellCharges.try_emplace(chargeDefinition->SpellId, chargeDefinition->MaxCharges);
         // recTime already follows normal personal/category selection and modifiers.
         itr->second.Consume(GetSpellChargeTime(), uint32(std::min<time_t>(recTime, DAY * IN_MILLISECONDS)));
+        sScriptMgr->OnPlayerSpellChargeConsumed(this, spellInfo, spell, uint32(std::min<time_t>(recTime, DAY * IN_MILLISECONDS)), uint64(GetSpellChargeWallTime())); // CoA
         m_spellChargeStatePending.insert(chargeDefinition->SpellId);
         m_spellChargeCooldownPending.insert(chargeDefinition->SpellId);
         if (!cat || !catrec)

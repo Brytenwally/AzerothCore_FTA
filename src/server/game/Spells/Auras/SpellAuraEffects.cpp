@@ -386,6 +386,57 @@ pAuraEffectHandler AuraEffectHandler[TOTAL_AURAS] =
     &AuraEffect::HandlePreventResurrection,                       //314 SPELL_AURA_PREVENT_RESURRECTION todo
     &AuraEffect::HandleNoImmediateEffect,                         //315 SPELL_AURA_UNDERWATER_WALKING todo
     &AuraEffect::HandleNoImmediateEffect,                         //316 SPELL_AURA_PERIODIC_HASTE implemented in AuraEffect::CalculatePeriodic
+    // CoA aura types (Conquest of Azeroth classes)
+    &AuraEffect::HandleNoImmediateEffect,                         //317 SPELL_AURA_ASCENSION_MOD_ABSORB_AMOUNT_PCT
+    &AuraEffect::HandleNULL,                                      //318 unknown Ascension aura
+    &AuraEffect::HandleNoImmediateEffect,                         //319 SPELL_AURA_ASCENSION_MOD_HEALING_RECEIVED_PCT
+    &AuraEffect::HandleNULL,                                      //320 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //321 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //322 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //323 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //324 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //325 unknown Ascension aura
+    &AuraEffect::HandleNoImmediateEffect,                         //326 SPELL_AURA_ASCENSION_SUPPRESS_AVOIDANCE
+    &AuraEffect::HandleAscensionModStatFromStat,                  //327 SPELL_AURA_ASCENSION_MOD_STAT_FROM_STAT
+    &AuraEffect::HandleAscensionModMaxManaFromStat,               //328 SPELL_AURA_ASCENSION_MOD_MAX_MANA_FROM_STAT
+    &AuraEffect::HandleNULL,                                      //329 unknown Ascension aura
+    &AuraEffect::HandleNoImmediateEffect,                         //330 SPELL_AURA_ASCENSION_MOD_CRIT_CHANCE_AGAINST_TARGET
+    &AuraEffect::HandleNULL,                                      //331 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //332 unknown Ascension aura
+    &AuraEffect::HandleAscensionModHitChanceAll,                  //333 SPELL_AURA_ASCENSION_MOD_HIT_CHANCE_ALL_PCT
+    &AuraEffect::HandleNULL,                                      //334 SPELL_AURA_ASCENSION_IGNORE_POSITIONAL in Spell::CheckCast
+    &AuraEffect::HandleNULL,                                      //335 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //336 unknown Ascension aura
+    &AuraEffect::HandleNoImmediateEffect,                         //337 SPELL_AURA_ASCENSION_OVERRIDE_SPELL
+    &AuraEffect::HandleNoImmediateEffect,                         //338 SPELL_AURA_ASCENSION_MOD_IGNORE_ARMOR_PCT
+    &AuraEffect::HandleNULL,                                      //339 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //340 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //341 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //342 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //343 unknown Ascension aura
+    &AuraEffect::HandleAscensionModAttackPowerFlat,               //344 SPELL_AURA_ASCENSION_MOD_ATTACK_POWER_FLAT
+    &AuraEffect::HandleModHealingDone,                            //345 SPELL_AURA_ASCENSION_MOD_SPELL_POWER_FLAT
+    &AuraEffect::HandleNULL,                                      //346 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //347 unknown Ascension aura
+    &AuraEffect::HandleNoImmediateEffect,                         //348 SPELL_AURA_ASCENSION_DEFEND_DURING_CAST
+    &AuraEffect::HandleNULL,                                      //349 unknown Ascension aura
+    &AuraEffect::HandleAscensionModCritChance,                    //350 SPELL_AURA_ASCENSION_MOD_CRIT_CHANCE
+    &AuraEffect::HandleNULL,                                      //351 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //352 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //353 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //354 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //355 unknown Ascension aura
+    &AuraEffect::HandleNoImmediateEffect,                         //356 SPELL_AURA_ASCENSION_MOD_OFFHAND_HIT_CHANCE implemented in Unit::MeleeSpellMissChance
+    &AuraEffect::HandleNoImmediateEffect,                         //357 SPELL_AURA_ASCENSION_MOD_INSTANT_MANA_COST_PCT
+    &AuraEffect::HandleNULL,                                      //358 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //359 unknown Ascension aura
+    &AuraEffect::HandleNoImmediateEffect,                         //360 SPELL_AURA_ASCENSION_MOD_HEALING_DONE_VERSUS_AURASTATE
+    &AuraEffect::HandleNULL,                                      //361 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //362 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //363 unknown Ascension aura
+    &AuraEffect::HandleNULL,                                      //364 unknown Ascension aura
+    &AuraEffect::HandleNoImmediateEffect,                         //365 SPELL_AURA_ASCENSION_MOD_POWER_COST_PCT
+    &AuraEffect::HandleNULL,                                      //366 unknown Ascension aura
 };
 
 AuraEffect::AuraEffect(Aura* base, uint8 effIndex, int32* baseAmount, Unit* caster):
@@ -7377,4 +7428,77 @@ int32 AuraEffect::GetTotalTicks() const
     }
 
     return totalTicks;
+}
+
+// CoA aura types (Conquest of Azeroth classes)
+void AuraEffect::HandleAscensionModStatFromStat(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
+{
+    if (!(mode & AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK))
+        return;
+
+    Unit* target = aurApp->GetTarget();
+    if (!target->IsPlayer())
+        return;
+
+    int32 const destinationStat = GetMiscValue();
+    int32 const sourceStat = GetMiscValueB();
+    if (destinationStat < STAT_STRENGTH || destinationStat >= MAX_STATS ||
+        sourceStat < STAT_STRENGTH || sourceStat >= MAX_STATS || sourceStat == destinationStat)
+    {
+        LOG_ERROR("spells.aura.effect", "Spell {} effect {} has invalid stat mapping {} <- {} for aura 327",
+            GetId(), GetEffIndex(), destinationStat, sourceStat);
+        return;
+    }
+
+    target->ToPlayer()->UpdateAllStats();
+}
+
+void AuraEffect::HandleAscensionModMaxManaFromStat(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
+{
+    if (!(mode & AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK))
+        return;
+
+    Unit* target = aurApp->GetTarget();
+    if (!target->IsPlayer())
+        return;
+
+    int32 const sourceStat = GetMiscValueB();
+    if (sourceStat < STAT_STRENGTH || sourceStat >= MAX_STATS ||
+        (GetMiscValue() != POWER_MANA && GetMiscValue() != POWER_HEALTH))
+    {
+        LOG_ERROR("spells.aura.effect", "Spell {} effect {} has invalid mana/stat mapping {} <- {} for aura 328",
+            GetId(), GetEffIndex(), GetMiscValue(), sourceStat);
+        return;
+    }
+
+    if (GetMiscValue() == POWER_HEALTH)
+        target->ToPlayer()->UpdateMaxHealth();
+    else
+        target->ToPlayer()->UpdateMaxPower(POWER_MANA);
+}
+
+void AuraEffect::HandleAscensionModHitChanceAll(AuraApplication const* aurApp, uint8 mode, bool apply) const
+{
+    HandleModHitChance(aurApp, mode, apply);
+    HandleModSpellHitChance(aurApp, mode, apply);
+}
+
+void AuraEffect::HandleAscensionModCritChance(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
+{
+    if (!(mode & (AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK | AURA_EFFECT_HANDLE_STAT)))
+        return;
+
+    Player* target = aurApp->GetTarget()->ToPlayer();
+    if (!target)
+        return;
+
+    target->UpdateCritPercentage(BASE_ATTACK);
+    target->UpdateCritPercentage(OFF_ATTACK);
+    target->UpdateCritPercentage(RANGED_ATTACK);
+}
+
+void AuraEffect::HandleAscensionModAttackPowerFlat(AuraApplication const* aurApp, uint8 mode, bool apply) const
+{
+    HandleAuraModAttackPower(aurApp, mode, apply);
+    HandleAuraModRangedAttackPower(aurApp, mode, apply);
 }

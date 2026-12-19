@@ -28,6 +28,8 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <map>
+#include <optional>
 
 namespace NPCBots
 {
@@ -609,6 +611,15 @@ public:
 
     Unit* GetCaster() const { return m_caster; }
     Unit* GetOriginalCaster() const { return m_originalCaster; }
+    ObjectGuid GetOriginalCasterGUID() const { return m_originalCasterGUID; }
+    // CoA: results of the last target hit, for class scripts
+    uint32 GetScriptHealthLeechDamage() const { return m_scriptHealthLeechDamage; }
+    uint32 GetScriptHealingIncludingOverheal() const { return m_scriptHealingIncludingOverheal; }
+    // CoA: facing after a jump. Stored only; FTA's jump spline does not take it yet.
+    void SetJumpFinalOrientation(float orientation) { m_jumpFinalOrientation = orientation; }
+    void SetSpellSchoolMask(SpellSchoolMask mask) { m_spellSchoolMask = mask; }
+    void AddUnitTargetForScript(Unit* target, uint32 effectMask, bool checkIfValid = true,
+        bool implicit = true) { AddUnitTarget(target, effectMask, checkIfValid, implicit); }
     Unit* GetOriginalTarget() const;
     SpellInfo const* GetSpellInfo() const { return m_spellInfo; }
     int32 GetPowerCost() const { return m_powerCost; }
@@ -652,6 +663,14 @@ public:
 
         m_scriptEventMask |= eventMask;
         return true;
+    }
+
+    // CoA: script-owned snapshots live with the cast, including delayed targets. Keys are spell ids.
+    void SetScriptValue(uint32 key, uint64 value) { m_scriptValues[key] = value; }
+    uint64 GetScriptValue(uint32 key) const
+    {
+        auto itr = m_scriptValues.find(key);
+        return itr != m_scriptValues.end() ? itr->second : 0;
     }
     std::list<TargetInfo> const* GetUniqueTargetInfo() const { return &m_UniqueTargetInfo; }
 
@@ -697,6 +716,10 @@ public:
 
     uint8 m_spellFlags;                                 // for spells whose target was changed in cast i.e. due to reflect
     mutable uint32 m_scriptEventMask;                   // CoA: per-cast script event bookkeeping
+    std::map<uint32, uint64> m_scriptValues;            // CoA: script snapshots, keyed by spell id
+    uint32 m_scriptHealthLeechDamage = 0;               // CoA
+    uint32 m_scriptHealingIncludingOverheal = 0;        // CoA
+    std::optional<float> m_jumpFinalOrientation;        // CoA
 
     bool m_autoRepeat;
     uint8 m_runesState;

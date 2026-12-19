@@ -1034,3 +1034,27 @@ void ScriptMgr::OnPlayerTemporarySpellRemoveNotice(Player* player, uint32 spellI
     CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_TEMPORARY_SPELL_REMOVE_NOTICE,
         script->OnPlayerTemporarySpellRemoveNotice(player, spellId, sent));
 }
+
+void ScriptMgr::OnPlayerNormalizeActionButtonSpell(Player* player, uint32& action, bool loading)
+{
+    CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_NORMALIZE_ACTION_BUTTON_SPELL,
+        script->OnPlayerNormalizeActionButtonSpell(player, action, loading));
+}
+
+void ScriptMgr::OnPlayerSpellChargeConsumed(Player* player, SpellInfo const* spellInfo, Spell* spell, uint32 recoveryMs, uint64 nowEpochMs)
+{
+    CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_SPELL_CHARGE_CONSUMED,
+        script->OnPlayerSpellChargeConsumed(player, spellInfo, spell, recoveryMs, nowEpochMs));
+}
+
+void ScriptMgr::OnPlayerSpellCooldownCalculated(Player* player, SpellInfo const* spellInfo, Spell* spell, uint32 recoveryMs)
+{
+    CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_SPELL_COOLDOWN_CALCULATED,
+        script->OnPlayerSpellCooldownCalculated(player, spellInfo, spell, recoveryMs));
+}
+
+void ScriptMgr::OnPlayerModifyEnvironmentalDamage(Player* player, uint32 type, uint32& damage, uint32& absorb)
+{
+    CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_MODIFY_ENVIRONMENTAL_DAMAGE,
+        script->OnPlayerModifyEnvironmentalDamage(player, type, damage, absorb));
+}

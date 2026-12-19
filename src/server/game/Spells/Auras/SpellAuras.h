@@ -20,6 +20,7 @@
 
 #include "SpellAuraDefines.h"
 #include "Unit.h"
+#include <map>
 
 class Unit;
 class SpellInfo;
@@ -79,7 +80,7 @@ public:
     void ClientUpdate(bool remove = false);
 
     // xinef: stacking
-    bool IsActive(uint8 effIdx) { return ((1 << effIdx) & _disableMask) == 0; }
+    bool IsActive(uint8 effIdx) const { return ((1 << effIdx) & _disableMask) == 0; }
     void SetDisableMask(uint8 effIdx) { _disableMask |= 1 << effIdx; }
     void RemoveDisableMask(uint8 effIdx) { _disableMask &= ~(1 << effIdx); }
 };
@@ -127,6 +128,20 @@ public:
     void Update(uint32 diff, Unit* caster);
 
     time_t GetApplyTime() const { return m_applyTime; }
+    uint64 GetApplySequence() const { return m_applySequence; }
+    // CoA: in-memory script snapshots belong to this aura instance, not to a unit-wide spell id.
+    void SetScriptValue(uint32 key, uint64 value)
+    {
+        if (value)
+            m_scriptValues[key] = value;
+        else
+            m_scriptValues.erase(key);
+    }
+    uint64 GetScriptValue(uint32 key) const
+    {
+        auto itr = m_scriptValues.find(key);
+        return itr != m_scriptValues.end() ? itr->second : 0;
+    }
     int32 GetMaxDuration() const { return m_maxDuration; }
     void SetMaxDuration(int32 duration) { m_maxDuration = duration; }
     int32 CalcMaxDuration() const { return CalcMaxDuration(GetCaster()); }
@@ -260,6 +275,8 @@ protected:
     ObjectGuid const m_castItemGuid;                    // it is NOT safe to keep a pointer to the item because it may get deleted
     uint32 const m_castItemEntry;                       // when deleted, we could retrieve some information from template instead
     time_t const m_applyTime;
+    uint64 const m_applySequence;                        // CoA: order in which auras were created
+    std::map<uint32, uint64> m_scriptValues;             // CoA: script snapshots, keyed by spell id
     WorldObject* const m_owner;
 
     int32 m_maxDuration;                                // Max aura duration

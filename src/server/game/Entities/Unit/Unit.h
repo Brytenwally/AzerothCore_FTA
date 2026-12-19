@@ -1162,6 +1162,10 @@ public:
     // Power methods
     [[nodiscard]] Powers getPowerType() const { return Powers(GetByteValue(UNIT_FIELD_BYTES_0, 3)); }
     [[nodiscard]] virtual bool HasActivePowerType(Powers power) { return getPowerType() == power; }
+    // CoA classes: spell power gain/loss rules for secondary pools
+    [[nodiscard]] bool CanReceivePowerFromSpell(Powers power);
+    [[nodiscard]] bool CanLosePowerToSpell(Powers power);
+    [[nodiscard]] bool HasNecromancerManaPool(Powers power) const;
     [[nodiscard]] Powers GetPowerTypeByAuraGroup(UnitMods unitMod) const;
 
     [[nodiscard]] uint32 GetPower(Powers power) const { return GetUInt32Value(static_cast<uint16>(UNIT_FIELD_POWER1) + power); }
@@ -1293,6 +1297,12 @@ public:
     int32 SpellBaseDamageBonusTaken(SpellSchoolMask schoolMask, bool isDoT = false);
     float SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, DamageEffectType damagetype);
     uint32 SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uint32 pdamage, DamageEffectType damagetype, uint8 effIndex, float TotalMod = 0.0f, uint32 stack = 1);
+    // CoA: coefficient and damage-by-victim spell modifiers (SPELLMOD_AP_COEFFICIENT and on)
+    float GetSpellPowerCoefficientFlatBonus(SpellInfo const* spellInfo) const;
+    float GetSpellAttackPowerCoefficientMultiplier(SpellInfo const* spellInfo, bool periodic) const;
+    float GetSpellAttackPowerCoefficientFlatBonus(SpellInfo const* spellInfo) const;
+    float ApplyAscensionCoefficientMods(SpellInfo const* spellInfo, bool periodic, bool attackPower, float coeff) const;
+    void ApplyAscensionVictimDamageMods(SpellInfo const* spellInfo, Unit const* victim, float& damage) const;
     uint32 SpellDamageBonusTaken(Unit* caster, SpellInfo const* spellProto, uint32 pdamage, DamageEffectType damagetype, uint32 stack = 1);
 
     // AOE damages
@@ -1460,7 +1470,7 @@ public:
     void RemoveAurasDueToItemSpell(uint32 spellId, ObjectGuid castItemGuid);
     void RemoveAurasByType(AuraType auraType, ObjectGuid casterGUID = ObjectGuid::Empty, Aura* except = nullptr, bool negative = true, bool positive = true);
     void RemoveNotOwnSingleTargetAuras();
-    void RemoveAurasWithInterruptFlags(uint32 flag, uint32 except = 0, bool isAutoshot = false);
+    void RemoveAurasWithInterruptFlags(uint32 flag, uint32 except = 0, bool isAutoshot = false, SpellInfo const* bySpell = nullptr);
     void RemoveAurasWithAttribute(uint32 flags);
     void RemoveAurasWithFamily(SpellFamilyNames family, uint32 familyFlag1, uint32 familyFlag2, uint32 familyFlag3, ObjectGuid casterGUID);
     void RemoveAurasWithMechanic(uint64 mechanic_mask, AuraRemoveMode removemode = AURA_REMOVE_BY_DEFAULT, uint32 except = 0);
@@ -1572,6 +1582,17 @@ public:
     [[nodiscard]] int32 GetMaxNegativeAuraModifier(AuraType auratype) const;
 
     [[nodiscard]] int32 GetTotalAuraModifier(AuraType auratype, std::function<bool(AuraEffect const*)> const& predicate) const;
+    // CoA: crit damage bonus filtered by school and (MiscValueB) damage class
+    [[nodiscard]] int32 GetTotalCritDamageBonusAuraModifier(uint32 schoolMask, SpellDmgClass dmgClass) const;
+    // CoA: true if a periodic haste aura (other than Spell Weaver form) affects the spell
+    [[nodiscard]] bool HasDurationShorteningPeriodicHaste(SpellInfo const* affectedSpell) const;
+    // CoA classes: spells allowed while a channel runs
+    [[nodiscard]] bool CanCastDuringChannel(SpellInfo const* info) const;
+    // CoA: bosses and knockback-immune creatures ignore forced movement
+    [[nodiscard]] bool IsImmuneToForcedMovement() const;
+    // CoA: short grace after a hovering form ends
+    void GrantFormLandingGrace(Milliseconds duration);
+    [[nodiscard]] bool HasFormLandingGrace() const;
     [[nodiscard]] float GetTotalAuraMultiplier(AuraType auraType, std::function<bool(AuraEffect const*)> const& predicate) const;
     [[nodiscard]] int32 GetMaxPositiveAuraModifier(AuraType auraType, std::function<bool(AuraEffect const*)> const& predicate) const;
     [[nodiscard]] int32 GetMaxNegativeAuraModifier(AuraType auraType, std::function<bool(AuraEffect const*)> const& predicate) const;
@@ -2177,6 +2198,7 @@ public:
     typedef std::unordered_multimap<uint32 /*type*/, uint32 /*spellId*/> SpellImmuneContainer;
     SpellImmuneContainer m_spellImmune[MAX_SPELL_IMMUNITY];
     uint32 m_lastSanctuaryTime;
+    Milliseconds _formLandingGraceEnd{0}; // CoA
 
     // pet auras
     typedef std::set<PetAura const*> PetAuraSet;

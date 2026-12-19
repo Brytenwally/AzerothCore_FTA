@@ -628,6 +628,7 @@ struct SpellChargeDefinition
     uint32 RecoveryTime; // Zero uses the spell/category cooldown before modifiers.
     uint32 Category = 0; // Nonzero only for explicitly linked shared-category pools.
     std::vector<uint32> Spells; // Every rank of every member, including the canonical spell.
+    bool FromSpellInfo = false; // CoA: built from SpellInfo::MaxCharges, not from spell_charge_cooldowns.
 };
 
 bool IsPrimaryProfessionSkill(uint32 skill);

@@ -1443,14 +1443,29 @@ bool SpellInfo::IsAffectedBySpellMods() const
 
 bool SpellInfo::IsAffectedBySpellMod(SpellModifier const* mod) const
 {
+    // CoA classes: these spells ignore caster modifiers except for the one
+    // modifier named here (Bandage Gun, Wind Surge, Blood-Fueled absorb and
+    // Bwonsamdi's Edge splash). The family/mask and script checks still run.
+    bool const ascensionExempt =
+        (Id == 653241 && SpellFamilyName == 34 && mod->spellId == 705780 && mod->op == SPELLMOD_JUMP_TARGETS &&
+            mod->type == SPELLMOD_FLAT && mod->mask == flag96(128, 0, 0)) ||
+        (Id == 653226 && SpellFamilyName == 38 && mod->spellId == 805750 && mod->op == SPELLMOD_JUMP_TARGETS &&
+            mod->type == SPELLMOD_FLAT && mod->mask == flag96(0, 0x40000, 0)) ||
+        (Id == 560361 && mod->spellId == 705416 && mod->op == SPELLMOD_EFFECT1 && mod->type == SPELLMOD_PCT) ||
+        (Id == 802712 && mod->spellId == 712435 && mod->op == SPELLMOD_DAMAGE && mod->type == SPELLMOD_PCT);
+
     // xinef: dont check duration mod
-    if (mod->op != SPELLMOD_DURATION)
+    if (mod->op != SPELLMOD_DURATION && !ascensionExempt)
         if (!IsAffectedBySpellMods())
             return false;
 
     SpellInfo const* affectSpell = sSpellMgr->GetSpellInfo(mod->spellId);
 
     if (!affectSpell)
+        return false;
+
+    // CoA: a modifier a script limited to one spell
+    if (mod->targetSpellId && mod->targetSpellId != Id)
         return false;
 
     if (!sScriptMgr->OnIsAffectedBySpellModCheck(affectSpell, this, mod))
@@ -2955,7 +2970,7 @@ int32 SpellInfo::CalcPowerCost(Unit const* caster, SpellSchoolMask schoolMask, S
         {
             // health as power used
             case POWER_HEALTH:
-                powerCost += int32(CalculatePct(caster->GetCreateHealth(), ManaCostPercentage));
+                powerCost += int32(CalculatePct(UsesMaxHealthForCost ? caster->GetMaxHealth() : caster->GetCreateHealth(), ManaCostPercentage));
                 break;
             case POWER_MANA:
                 powerCost += int32(CalculatePct(caster->GetCreateMana(), ManaCostPercentage));

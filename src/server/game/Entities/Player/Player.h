@@ -43,6 +43,7 @@
 #include "TradeData.h"
 #include "Unit.h"
 #include "WorldSession.h"
+#include <array>
 #include <set>
 #include <string>
 #include <vector>
@@ -193,6 +194,7 @@ struct SpellModifier
     int32 value;
     flag96 mask;
     uint32 spellId;
+    uint32 targetSpellId = 0; // CoA: optional script constraint; zero keeps normal family/mask targeting
     Aura* const ownerAura;
 };
 
@@ -1766,7 +1768,9 @@ public:
     [[nodiscard]] uint32 ResolveTemporaryReplacementOrigin(uint32 action) const;
     bool addSpell(uint32 spellId, uint8 addSpecMask, bool updateActive, bool temporary = false, bool learnFromSkill = false);
     bool _addSpell(uint32 spellId, uint8 addSpecMask, bool temporary, bool learnFromSkill = false);
-    void learnSpell(uint32 spellId, bool temporary = false, bool learnFromSkill = false);
+    void learnSpell(uint32 spellId, bool temporary = false, bool learnFromSkill = false, bool announce = true);
+    // CoA: learn without telling the client (no SMSG_LEARNED_SPELL)
+    void learnSpellWithoutAnnouncement(uint32 spellId, bool temporary = true) { learnSpell(spellId, temporary, false, false); }
     void removeSpell(uint32 spellId, uint8 removeSpecMask, bool onlyTemporary);
     void resetSpells();
     void LearnCustomSpells();
@@ -1888,6 +1892,11 @@ public:
     // CoA classes: return spent charges to a pool, or to every pool of a CoA charge category
     void RestoreSpellCharge(uint32 spellId, uint32 count = 1);
     void RestoreSpellChargeCategory(uint32 categoryId, uint32 count);
+    // CoA classes: read or replace a whole charge pool (see SpellChargeSnapshot)
+    [[nodiscard]] SpellChargeSnapshot GetSpellCharges(SpellInfo const* spellInfo) const;
+    [[nodiscard]] bool HasStoredSpellCharges(SpellInfo const* spellInfo) const;
+    bool SetSpellCharges(SpellInfo const* spellInfo, SpellChargeSnapshot const& state);
+    void SendAllSpellChargeStates() { m_spellChargeFullSyncPending = true; }
     uint32 GetLastPotionId() { return m_lastPotionId; }
     void SetLastPotionId(uint32 item_id) { m_lastPotionId = item_id; }
     void UpdatePotionCooldown(Spell* spell = nullptr);
@@ -2025,6 +2034,11 @@ public:
     void ApplySpellPenetrationBonus(int32 amount, bool apply);
     void UpdateResistances(uint32 school) override;
     void UpdateArmor() override;
+    // CoA: base armor from equipped items, per armor subclass
+    float GetItemArmorBySubclass(uint32 subclass) const
+    {
+        return subclass < MAX_ITEM_SUBCLASS_ARMOR ? m_itemArmorBySubclass[subclass] : 0.0f;
+    }
     void UpdateMaxHealth() override;
     void UpdateMaxPower(Powers power) override;
     void ApplyFeralAPBonus(int32 amount, bool apply);
@@ -2728,6 +2742,12 @@ public:
 
     // Settings
     [[nodiscard]] PlayerSetting GetPlayerSetting(std::string const& source, uint32 index);
+    // CoA: all values of one setting source, or nullptr
+    [[nodiscard]] PlayerSettingVector const* FindPlayerSettings(std::string const& source) const
+    {
+        auto const found = m_charSettingsMap.find(source);
+        return found == m_charSettingsMap.end() ? nullptr : &found->second;
+    }
     void UpdatePlayerSetting(std::string const& source, uint32 index, uint32 value);
 
     void SendSystemMessage(std::string_view msg, bool escapeCharacters = false);
@@ -2934,6 +2954,7 @@ protected:
     PlayerSpellMap m_spells;
     PlayerTalentMap m_talents;
     uint32 m_lastPotionId;                              // last used health/mana potion in combat, that block next potion use
+    std::array<float, MAX_ITEM_SUBCLASS_ARMOR> m_itemArmorBySubclass{}; // CoA
 
     GlobalCooldownMgr m_GlobalCooldownMgr;
 

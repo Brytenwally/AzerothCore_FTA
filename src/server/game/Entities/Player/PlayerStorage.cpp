@@ -5850,8 +5850,17 @@ void Player::_LoadActions(PreparedQueryResult result)
             uint32 action = fields[1].Get<uint32>();
             uint8 type = fields[2].Get<uint8>();
 
+            uint32 const originalAction = action;
+            if (type == ACTION_BUTTON_SPELL)
+                sScriptMgr->OnPlayerNormalizeActionButtonSpell(this, action, true); // CoA
+
             if (ActionButton* ab = addActionButton(button, action, type))
-                ab->uState = ab->GetAction() == action ? ACTIONBUTTON_UNCHANGED : ACTIONBUTTON_CHANGED;
+            {
+                uint32 persistenceAction = action;
+                if (type == ACTION_BUTTON_SPELL)
+                    sScriptMgr->OnPlayerNormalizeActionButtonSpell(this, persistenceAction, false); // CoA
+                ab->uState = persistenceAction == originalAction ? ACTIONBUTTON_UNCHANGED : ACTIONBUTTON_CHANGED;
+            }
             else
             {
 
@@ -7382,7 +7391,10 @@ void Player::_SaveActions(CharacterDatabaseTransaction trans)
         // CoA classes: a temporary replacement is never saved; store the learned spell behind it
         uint32 action = itr->second.GetAction();
         if (itr->second.GetType() == ACTION_BUTTON_SPELL)
+        {
             action = ResolveTemporaryReplacementOrigin(action);
+            sScriptMgr->OnPlayerNormalizeActionButtonSpell(this, action, false); // CoA
+        }
 
         switch (itr->second.uState)
         {

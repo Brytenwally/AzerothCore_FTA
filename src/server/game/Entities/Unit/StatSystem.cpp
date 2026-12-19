@@ -392,11 +392,31 @@ void Player::UpdateAttackPowerAndDamage(bool ranged)
     }
     else
     {
-        if (IsClass(CLASS_PALADIN, CLASS_CONTEXT_STATS) || IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_STATS) || IsClass(CLASS_WARRIOR, CLASS_CONTEXT_STATS))
+        // Conquest of Azeroth classes with their own melee attack power
+        // (CoA StatSystem.cpp). The others use their legacy class through
+        // IsClass(..., CLASS_CONTEXT_STATS) when mod-coa-classes is loaded.
+        if (getClass() == CLASS_BARBARIAN)
+        {
+            val2 = level * 3.0f + GetStat(STAT_STRENGTH) + GetStat(STAT_AGILITY) - 20.0f;
+        }
+        else if (getClass() == CLASS_REAPER)
+        {
+            val2 = level * 2.0f + GetStat(STAT_STRENGTH) * 2.0f + GetStat(STAT_AGILITY) - 20.0f;
+        }
+        else if (getClass() == CLASS_SUN_CLERIC)
+        {
+            val2 = GetStat(STAT_STRENGTH) * 2.0f - 10.0f;
+        }
+        else if (getClass() == CLASS_STARCALLER && GetShapeshiftForm() == FORM_NONE)
+        {
+            val2 = GetStat(STAT_STRENGTH) + GetStat(STAT_AGILITY) - 20.0f;
+        }
+        else if (IsClass(CLASS_PALADIN, CLASS_CONTEXT_STATS) || IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_STATS) || IsClass(CLASS_WARRIOR, CLASS_CONTEXT_STATS))
         {
             val2 = level * 3.0f + GetStat(STAT_STRENGTH) * 2.0f - 20.0f;
         }
-        else if (IsClass(CLASS_HUNTER, CLASS_CONTEXT_STATS) || IsClass(CLASS_SHAMAN, CLASS_CONTEXT_STATS) || IsClass(CLASS_ROGUE, CLASS_CONTEXT_STATS))
+        // Bloodmage gains Rogue base attack power.
+        else if (getClass() == CLASS_SON_OF_ARUGAL || IsClass(CLASS_HUNTER, CLASS_CONTEXT_STATS) || IsClass(CLASS_SHAMAN, CLASS_CONTEXT_STATS) || IsClass(CLASS_ROGUE, CLASS_CONTEXT_STATS))
         {
             val2 = level * 2.0f + GetStat(STAT_STRENGTH) + GetStat(STAT_AGILITY) - 20.0f;
         }

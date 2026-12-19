@@ -16,6 +16,7 @@
  */
 
 #include "SpellMgr.h"
+#include <map>
 #include "Log.h"
 #include "BattlefieldMgr.h"
 #include "BattlegroundIC.h"
@@ -3115,9 +3116,47 @@ void SpellMgr::LoadSpellChargeDefinitions()
             mSpellChargeDefinitions.erase(member);
     }
 
+    // CoA classes (mod-coa-classes) define charges on the spell itself:
+    // MaxCharges and ChargeRecoveryTime, pooled by ChargeRecoveryKey. A
+    // spell_charge_cooldowns row for the same pool takes precedence.
+    std::map<uint32, std::vector<uint32>> spellInfoPools;
+    for (uint32 spellId = 0; spellId < GetSpellInfoStoreSize(); ++spellId)
+    {
+        SpellInfo const* info = GetSpellInfo(spellId);
+        if (!info || !info->MaxCharges)
+            continue;
+        uint32 key = info->ChargeRecoveryKey ? info->ChargeRecoveryKey : GetFirstSpellInChain(spellId);
+        if (!mSpellChargeDefinitions.count(key) && !links.count(key))
+            spellInfoPools[key].push_back(spellId);
+    }
+
+    for (auto const& [key, members] : spellInfoPools)
+    {
+        SpellInfo const* base = GetSpellInfo(key);
+        SpellInfo const* first = GetSpellInfo(members.front());
+        uint8 maxCharges = base && base->MaxCharges ? base->MaxCharges : first->MaxCharges;
+        uint32 recovery = base && base->ChargeRecoveryTime ? base->ChargeRecoveryTime : first->ChargeRecoveryTime;
+        if (!base || maxCharges > 20 || recovery > DAY * IN_MILLISECONDS)
+        {
+            LOG_ERROR("server.loading", "Invalid spell charges on spell {} (pool {}): {} charges, {} ms recovery",
+                members.front(), key, maxCharges, recovery);
+            continue;
+        }
+
+        SpellChargeDefinition definition{key, maxCharges, recovery, 0, members, true};
+        for (uint32 member : members)
+            mSpellChargePools.emplace(member, key);
+        mSpellChargeDefinitions.emplace(key, std::move(definition));
+    }
+
     for (auto itr = mSpellChargeDefinitions.begin(); itr != mSpellChargeDefinitions.end();)
     {
         SpellChargeDefinition& definition = itr->second;
+        if (definition.FromSpellInfo)
+        {
+            ++itr;
+            continue;
+        }
         SpellInfo const* base = GetSpellInfo(definition.SpellId);
         bool shared = definition.Spells.size() > 1;
         uint32 category = shared ? base->GetCategory() : 0;

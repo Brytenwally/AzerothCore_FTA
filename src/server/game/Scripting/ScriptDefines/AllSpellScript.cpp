@@ -127,3 +127,33 @@ void ScriptMgr::OnSpellGlobalCooldown(Spell* spell, int32& duration)
     CALL_ENABLED_HOOKS(AllSpellScript, ALLSPELLHOOK_ON_GLOBAL_COOLDOWN,
         script->OnSpellGlobalCooldown(spell, duration));
 }
+
+void ScriptMgr::OnSpellInterruptDuration(Spell* spell, Unit* target, int32& duration)
+{
+    CALL_ENABLED_HOOKS(AllSpellScript, ALLSPELLHOOK_ON_INTERRUPT_DURATION,
+        script->OnSpellInterruptDuration(spell, target, duration));
+}
+
+void ScriptMgr::OnSpellSuccessfulSteal(Spell* spell, Unit* target, uint32 count)
+{
+    CALL_ENABLED_HOOKS(AllSpellScript, ALLSPELLHOOK_ON_SUCCESSFUL_STEAL,
+        script->OnSpellSuccessfulSteal(spell, target, count));
+}
+
+void ScriptMgr::OnSpellSuccessfulDispel(Spell* spell, Unit* target, SpellEffIndex effect, uint32 count)
+{
+    CALL_ENABLED_HOOKS(AllSpellScript, ALLSPELLHOOK_ON_SUCCESSFUL_DISPEL,
+        script->OnSpellSuccessfulDispel(spell, target, effect, count));
+}
+
+void ScriptMgr::OnSpellCritChance(Spell* spell, Unit* target, float& chance)
+{
+    CALL_ENABLED_HOOKS(AllSpellScript, ALLSPELLHOOK_ON_CRIT_CHANCE,
+        script->OnSpellCritChance(spell, target, chance));
+}
+
+void ScriptMgr::OnGuardianSummoned(Spell* spell, TempSummon* summon)
+{
+    CALL_ENABLED_HOOKS(AllSpellScript, ALLSPELLHOOK_ON_GUARDIAN_SUMMONED,
+        script->OnGuardianSummoned(spell, summon));
+}

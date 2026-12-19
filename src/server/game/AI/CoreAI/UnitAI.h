@@ -358,6 +358,9 @@ public:
      */
     virtual void JustExitedCombat() { }
 
+    // CoA: called when the unit is about to be removed from the world
+    virtual void OnDespawn() { }
+
     /**
      * @brief Called when evade timer expires (target unreachable for too long)
      */

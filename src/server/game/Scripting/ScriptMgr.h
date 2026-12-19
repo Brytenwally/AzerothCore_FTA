@@ -312,6 +312,10 @@ public: /* PlayerScript */
     void OnPlayerCreatureKillCredit(Player* player, Creature* killed);
     void OnPlayerTemporarySpellReplacementNotice(Player* player, uint32 previous, uint32 replacement, bool sent);
     void OnPlayerTemporarySpellRemoveNotice(Player* player, uint32 spellId, bool sent);
+    void OnPlayerNormalizeActionButtonSpell(Player* player, uint32& action, bool loading);
+    void OnPlayerSpellChargeConsumed(Player* player, SpellInfo const* spellInfo, Spell* spell, uint32 recoveryMs, uint64 nowEpochMs);
+    void OnPlayerSpellCooldownCalculated(Player* player, SpellInfo const* spellInfo, Spell* spell, uint32 recoveryMs);
+    void OnPlayerModifyEnvironmentalDamage(Player* player, uint32 type, uint32& damage, uint32& absorb);
     void OnPlayerPVPKill(Player* killer, Player* killed);
     void OnPlayerPVPFlagChange(Player* player, bool state);
     void OnPlayerCreatureKill(Player* killer, Creature* killed);
@@ -585,6 +589,12 @@ public: /* UnitScript */
     void OnAfterAuraEffectCalculateAmount(AuraEffect const* effect, Unit* caster, int32& amount);
     void ModifySpellEffectBaseValue(Unit const* caster, SpellInfo const* spellInfo,
         uint8 effectIndex, float& value);
+    void OnUnitUpdateRunSpeed(Unit* unit, int32& mainSpeedMod, float& stackBonus, float& nonStackBonus);
+    void OnBeforeHealAbsorb(HealInfo& healInfo);
+    bool CanUnitAttack(Unit const* attacker, Unit const* target, SpellInfo const* spell);
+    bool CanUnitAssist(Unit const* assister, Unit const* target, SpellInfo const* spell);
+    Unit* SpellMagnetTarget(Unit* attacker, Unit* victim, SpellInfo const* spell, bool& ignoreM2Los);
+    void OnHealthChanged(Unit* unit);
     void OnAuraRemove(Unit* unit, AuraApplication* aurApp, AuraRemoveMode mode);
     bool IfNormalReaction(Unit const* unit, Unit const* target, ReputationRank& repRank);
     bool CanSetPhaseMask(Unit const* unit, uint32 newPhaseMask, bool update);
@@ -679,6 +689,11 @@ public: /* SpellSC */
     void OnSpellHitResult(Spell* spell, Unit* target, uint8 missInfo, uint32 damage, uint32 healing, bool critical);
     void OnSpellSuccessfulInterrupt(Spell* spell, Unit* target);
     void OnSpellGlobalCooldown(Spell* spell, int32& duration);
+    void OnSpellInterruptDuration(Spell* spell, Unit* target, int32& duration);
+    void OnSpellSuccessfulSteal(Spell* spell, Unit* target, uint32 count);
+    void OnSpellSuccessfulDispel(Spell* spell, Unit* target, SpellEffIndex effect, uint32 count);
+    void OnSpellCritChance(Spell* spell, Unit* target, float& chance);
+    void OnGuardianSummoned(Spell* spell, TempSummon* summon);
     void OnSpellPrepare(Spell* spell, Unit* caster, SpellInfo const* spellInfo);
 
 public: /* GameEventScript */

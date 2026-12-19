@@ -57,6 +57,7 @@ public:
     int32 GetBaseAmount() const { return m_baseAmount; }
     int32 GetDieSides() const { return m_dieSides; }
     int32 GetAmplitude() const { return m_amplitude; }
+    void SetAmplitude(int32 amplitude) { m_amplitude = amplitude; } // CoA
 
     int32 GetMiscValueB() const;
     int32 GetMiscValue() const;
@@ -271,6 +272,12 @@ public:
     void HandleAuraModWeaponCritPercent(AuraApplication const* aurApp, uint8 mode, bool apply) const;
     void HandleModHitChance(AuraApplication const* aurApp, uint8 mode, bool apply) const;
     void HandleModSpellHitChance(AuraApplication const* aurApp, uint8 mode, bool apply) const;
+    // CoA aura types
+    void HandleAscensionModStatFromStat(AuraApplication const* aurApp, uint8 mode, bool apply) const;
+    void HandleAscensionModMaxManaFromStat(AuraApplication const* aurApp, uint8 mode, bool apply) const;
+    void HandleAscensionModHitChanceAll(AuraApplication const* aurApp, uint8 mode, bool apply) const;
+    void HandleAscensionModCritChance(AuraApplication const* aurApp, uint8 mode, bool apply) const;
+    void HandleAscensionModAttackPowerFlat(AuraApplication const* aurApp, uint8 mode, bool apply) const;
     void HandleModSpellCritChance(AuraApplication const* aurApp, uint8 mode, bool apply) const;
     void HandleModSpellCritChanceShool(AuraApplication const* aurApp, uint8 mode, bool apply) const;
     void HandleAuraModCritPct(AuraApplication const* aurApp, uint8 mode, bool apply) const;
