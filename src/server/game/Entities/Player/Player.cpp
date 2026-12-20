@@ -655,8 +655,18 @@ bool Player::Create(ObjectGuid::LowType guidlow, CharacterCreateInfo* createInfo
     for (PlayerCreateInfoActions::const_iterator action_itr = info->action.begin(); action_itr != info->action.end(); ++action_itr)
         addActionButton(action_itr->button, action_itr->action, action_itr->type);
 
+    // A creation-only script may grant skills and spells and place exact starting items (the CoA classes).
+    // Failure aborts creation before the first save; it must not fall back to the stock items after a
+    // partly done custom setup.
+    bool initialItemsHandled = false;
+    if (!sScriptMgr->OnPlayerCreateInitialItems(this, initialItemsHandled))
+    {
+        CleanupsBeforeDelete();
+        return false;
+    }
+
     // original items
-    if (CharStartOutfitEntry const* oEntry = GetCharStartOutfitEntry(createInfo->Race, createInfo->Class, createInfo->Gender))
+    if (CharStartOutfitEntry const* oEntry = initialItemsHandled ? nullptr : GetCharStartOutfitEntry(createInfo->Race, createInfo->Class, createInfo->Gender))
     {
         for (int j = 0; j < MAX_OUTFIT_ITEMS; ++j)
         {
@@ -692,7 +702,7 @@ bool Player::Create(ObjectGuid::LowType guidlow, CharacterCreateInfo* createInfo
         }
     }
 
-    for (PlayerCreateInfoItems::const_iterator item_id_itr = info->item.begin(); item_id_itr != info->item.end(); ++item_id_itr)
+    for (PlayerCreateInfoItems::const_iterator item_id_itr = info->item.begin(); !initialItemsHandled && item_id_itr != info->item.end(); ++item_id_itr)
         StoreNewItemInBestSlots(item_id_itr->item_id, item_id_itr->item_amount);
 
     // Collector's Edition starter gift voucher

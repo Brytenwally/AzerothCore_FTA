@@ -269,6 +269,11 @@ void ScriptMgr::OnPlayerCreate(Player* player)
     CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_CREATE, script->OnPlayerCreate(player));
 }
 
+bool ScriptMgr::OnPlayerCreateInitialItems(Player* player, bool& handled)
+{
+    CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_ON_CREATE_INITIAL_ITEMS, !script->OnPlayerCreateInitialItems(player, handled));
+}
+
 void ScriptMgr::OnPlayerSave(Player* player)
 {
     CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_SAVE, script->OnPlayerSave(player));

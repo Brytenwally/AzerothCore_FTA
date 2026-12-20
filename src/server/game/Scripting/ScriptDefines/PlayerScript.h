@@ -231,6 +231,7 @@ enum PlayerHook
     PLAYERHOOK_ON_SPELL_CHARGE_CONSUMED,
     PLAYERHOOK_ON_SPELL_COOLDOWN_CALCULATED,
     PLAYERHOOK_ON_MODIFY_ENVIRONMENTAL_DAMAGE,
+    PLAYERHOOK_ON_CREATE_INITIAL_ITEMS,               // CoA classes
     PLAYERHOOK_END
 };
 
@@ -364,6 +365,11 @@ public:
 
     // Called when a player is created.
     virtual void OnPlayerCreate(Player* /*player*/) { }
+
+    // Called only during Player::Create, before the initial items and the first save.
+    // Set handled to replace the default creation items (CharStartOutfit and playercreateinfo_item).
+    // Return false to abort creation; leave handled unchanged when not owning it.
+    [[nodiscard]] virtual bool OnPlayerCreateInitialItems(Player* /*player*/, bool& /*handled*/) { return true; }
 
     // Called when a player is deleted.
     virtual void OnPlayerDelete(ObjectGuid /*guid*/, uint32 /*accountId*/) { }
