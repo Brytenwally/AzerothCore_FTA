@@ -15810,7 +15810,7 @@ bool Player::CanSeeTrainer(Creature const* creature) const
     if (!creature->HasNpcFlag(UNIT_NPC_FLAG_TRAINER))
         return true;
 
-    if (auto trainer = sObjectMgr->GetTrainer(creature->GetEntry()))
+    if (auto trainer = sObjectMgr->GetTrainerFor(creature, this))
         if (!trainer || !trainer->IsTrainerValidForPlayer(this))
             return false;
 

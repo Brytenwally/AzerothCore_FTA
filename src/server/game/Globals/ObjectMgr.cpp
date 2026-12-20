@@ -639,7 +639,8 @@ void ObjectMgr::LoadCreatureTemplate(Field* fields, bool triggerHook)
     creatureTemplate.unit_flags       = fields[28].Get<uint32>();
     creatureTemplate.unit_flags2      = fields[29].Get<uint32>();
     creatureTemplate.dynamicflags     = fields[30].Get<uint32>();
-    creatureTemplate.family           = uint32(fields[31].Get<uint8>());
+    // smallint: the CoA classes' pet families (CreatureFamily.dbc) go past 255
+    creatureTemplate.family           = uint32(fields[31].Get<uint16>());
     creatureTemplate.type             = uint32(fields[32].Get<uint8>());
     creatureTemplate.type_flags       = fields[33].Get<uint32>();
     creatureTemplate.lootid           = fields[34].Get<uint32>();
@@ -10279,6 +10280,27 @@ Trainer::Trainer* ObjectMgr::GetTrainer(uint32 creatureId)
         return Acore::Containers::MapGetValuePtr(_trainers, itr->second);
 
     return nullptr;
+}
+
+Trainer::Trainer* ObjectMgr::GetTrainerFor(Creature const* creature, Player const* player)
+{
+    Trainer::Trainer* trainer = GetTrainer(creature->GetEntry());
+    if (!player || !IsAscensionClass(player->getClass()))
+        return trainer;
+
+    bool const classTrainer = trainer ? trainer->GetTrainerType() == Trainer::Type::Class
+                                      : creature->HasNpcFlag(UNIT_NPC_FLAG_TRAINER_CLASS);
+    if (!classTrainer || (trainer && trainer->GetTrainerRequirement() == player->getClass()))
+        return trainer;
+
+    // the class's full list: its largest class trainer (CoA has smaller starter lists too)
+    Trainer::Trainer* own = nullptr;
+    for (auto& [id, candidate] : _trainers)
+        if (candidate.GetTrainerType() == Trainer::Type::Class && candidate.GetTrainerRequirement() == player->getClass() &&
+            (!own || candidate.GetSpells().size() > own->GetSpells().size()))
+            own = &candidate;
+
+    return own ? own : trainer;
 }
 
 int ObjectMgr::LoadReferenceVendor(int32 vendor, int32 item, std::set<uint32>* skip_vendors)

@@ -1464,6 +1464,9 @@ public:
     CreatureOutfitContainer const& GetCreatureOutfitMap() const { return _creatureOutfitStore; }
 
     Trainer::Trainer* GetTrainer(uint32 creatureId);
+    // The trainer a player gets from a creature. A CoA-class player (classes 12-32) at any class trainer gets
+    // the full list of their own class, as on Conquest of Azeroth: there are no trainers of those classes.
+    Trainer::Trainer* GetTrainerFor(Creature const* creature, Player const* player);
     std::vector<Trainer::Trainer const*> const& GetClassTrainers(uint8 classId) const
     {
         // A class with no trainer (a CoA class before its data is in) has an empty list, not an exception.
