@@ -525,6 +525,7 @@ public:
 
     // Headless sessions have no socket (bots driven by a module).
     bool IsHeadless() const { return _isHeadless; }
+    bool IsBot() const { return _isHeadless; }   // the name playerbots modules use
     std::unique_ptr<WorldPacket> NextQueuedPacket()
     {
         WorldPacket* packet = nullptr;

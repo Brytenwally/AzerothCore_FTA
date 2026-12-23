@@ -1098,7 +1098,7 @@ void Item::SendTimeUpdate(Player* owner)
     owner->SendDirectMessage(&data);
 }
 
-Item* Item::CreateItem(uint32 item, uint32 count, Player const* player, bool clone, uint32 randomPropertyId)
+Item* Item::CreateItem(uint32 item, uint32 count, Player const* player, bool clone, uint32 randomPropertyId, bool temp)
 {
     if (count < 1)
         return nullptr;                                        //don't create item at zero count
@@ -1116,8 +1116,11 @@ Item* Item::CreateItem(uint32 item, uint32 count, Player const* player, bool clo
     if (sToCloud9Sidecar->IsCrossrealm() && player)
         realmId = player->GetGUID().GetRealmID();
 
+    // Temporary items (a bot's "could I equip this?") get a sentinel guid instead of consuming one from the generator
+    ObjectGuid::LowType const guid = temp ? 0xFFFFFFFF : sObjectMgr->GetGenerator<HighGuid::Item>().Generate(realmId);
+
     Item* pItem = NewItemOrBag(pProto);
-    if (!pItem->Create(sObjectMgr->GetGenerator<HighGuid::Item>().Generate(realmId), item, player))
+    if (!pItem->Create(guid, item, player))
     {
         delete pItem;
         return nullptr;

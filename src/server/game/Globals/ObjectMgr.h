@@ -1464,6 +1464,7 @@ public:
     CreatureOutfitContainer const& GetCreatureOutfitMap() const { return _creatureOutfitStore; }
 
     Trainer::Trainer* GetTrainer(uint32 creatureId);
+    [[nodiscard]] std::unordered_map<uint32, Trainer::Trainer> const& GetTrainers() const { return _trainers; }
     // The trainer a player gets from a creature. A CoA-class player (classes 12-32) at any class trainer gets
     // the full list of their own class, as on Conquest of Azeroth: there are no trainers of those classes.
     Trainer::Trainer* GetTrainerFor(Creature const* creature, Player const* player);
