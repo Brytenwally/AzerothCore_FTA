@@ -1742,6 +1742,7 @@ public:
     void SendRemoveControlBar();
     [[nodiscard]] bool HasSpell(uint32 spell) const override;
     [[nodiscard]] bool HasActiveSpell(uint32 spell) const;            // show in spellbook
+    [[nodiscard]] bool HasStoredActiveSpell(uint32 spell) const; // CoA: without temporary spell overrides
     [[nodiscard]] bool IsSpellFitByClassAndRace(uint32 spell_id) const;
     bool IsNeedCastPassiveSpellAtLearn(SpellInfo const* spellInfo) const;
 
@@ -1853,6 +1854,7 @@ public:
     SkillStatusMap& GetSkillStatusMap() { return mSkillStatus; }
 
     void AddSpellMod(SpellModifier* mod, bool apply);
+    SpellSchoolMask GetAscensionSchoolOverride(SpellInfo const* spellInfo, Spell* spell); // CoA
     bool IsAffectedBySpellmod(SpellInfo const* spellInfo, SpellModifier* mod, Spell* spell = nullptr);
     bool HasSpellMod(SpellModifier* mod, Spell* spell);
     template <class T>
@@ -2282,7 +2284,10 @@ public:
     void SetCanParry(bool value);
     [[nodiscard]] bool CanBlock() const { return m_canBlock; }
     void SetCanBlock(bool value);
-    [[nodiscard]] bool CanTitanGrip() const { return m_canTitanGrip; }
+    // CoA: the Felsworn's Burning Commander and the Sun Cleric's Valkyr Grip work like Titan's Grip,
+    // without its damage penalty
+    [[nodiscard]] bool HasClassTwoHandGrip() const;
+    [[nodiscard]] bool CanTitanGrip() const { return m_canTitanGrip || HasClassTwoHandGrip(); }
     void SetCanTitanGrip(bool value);
     [[nodiscard]] bool CanTameExoticPets() const { return IsGameMaster() || HasAuraType(SPELL_AURA_ALLOW_TAME_PET_TYPE); }
 
@@ -2530,7 +2535,13 @@ public:
     void SetTemporaryUnsummonedPetNumber(uint32 petnumber) { m_temporaryUnsummonedPetNumber = petnumber; }
     void UnsummonPetTemporaryIfAny();
     void ResummonPetTemporaryUnSummonedIfAny();
-    [[nodiscard]] bool IsPetNeedBeTemporaryUnsummoned() const { return GetSession()->PlayerLogout() || !IsInWorld() || !IsAlive() || IsMounted()/*+in flight*/ || GetVehicle() || IsBeingTeleported(); }
+    // CoA: the Tinker's Mechsuit is a mount aura that is not a mount
+    [[nodiscard]] bool IsInTinkerMechsuit() const
+    {
+        return getClass() == CLASS_TINKER && !IsInFlight() &&
+            HasAura(801384, GetGUID()) && HasAura(803451, GetGUID());
+    }
+    [[nodiscard]] bool IsPetNeedBeTemporaryUnsummoned() const { return GetSession()->PlayerLogout() || !IsInWorld() || !IsAlive() || (IsMounted() && !IsInTinkerMechsuit())/*+in flight*/ || GetVehicle() || IsBeingTeleported(); }
     bool CanResummonPet(uint32 spellid);
 
     void SendCinematicStart(uint32 CinematicSequenceId) const;

@@ -657,6 +657,11 @@ Spell::Spell(Unit* caster, SpellInfo const* info, TriggerCastFlags triggerFlags,
             if (Item* pItem = m_caster->ToPlayer()->GetWeaponForAttack(RANGED_ATTACK))
                 m_spellSchoolMask = SpellSchoolMask(1 << pItem->GetTemplate()->Damage[0].DamageType);
 
+    // Ascension's school-change modifier ("your next Lightning Bolt deals Froststorm damage")
+    if (Player* modOwner = m_caster->GetSpellModOwner())
+        if (SpellSchoolMask school = modOwner->GetAscensionSchoolOverride(m_spellInfo, this))
+            m_spellSchoolMask = school;
+
     //npcbot: ranged weapon dmg school
     if (m_attackType == RANGED_ATTACK && m_caster->IsNPCBot() &&
         ((1<<(m_caster->ToCreature()->GetBotClass()-1)) & CLASSMASK_WAND_USERS))
@@ -1338,7 +1343,11 @@ void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTarge
             // Other special target selection goes here
             if (uint32 maxTargets = m_spellValue->MaxAffectedTargets)
             {
-                maxTargets += m_caster->GetTotalAuraModifierByAffectMask(SPELL_AURA_MOD_MAX_AFFECTED_TARGETS, m_spellInfo);
+                int32 adjusted = int32(maxTargets) +
+                    m_caster->GetTotalAuraModifierByAffectMask(SPELL_AURA_MOD_MAX_AFFECTED_TARGETS, m_spellInfo);
+                maxTargets = adjusted > 0 ? uint32(adjusted) : 0u;
+                if (Player* modOwner = m_caster->GetSpellModOwner())
+                    modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_MAX_TARGETS, maxTargets, this);
                 //npcbot - apply bot spell max targets mods
                 if (m_caster->IsNPCBot())
                     m_caster->ToCreature()->ApplyCreatureSpellMaxTargetsMods(m_spellInfo, maxTargets);
@@ -1437,7 +1446,11 @@ void Spell::SelectImplicitAreaTargets(SpellEffIndex effIndex, SpellImplicitTarge
         // Other special target selection goes here
         if (uint32 maxTargets = m_spellValue->MaxAffectedTargets)
         {
-            maxTargets += m_caster->GetTotalAuraModifierByAffectMask(SPELL_AURA_MOD_MAX_AFFECTED_TARGETS, m_spellInfo);
+            int32 adjusted = int32(maxTargets) +
+                m_caster->GetTotalAuraModifierByAffectMask(SPELL_AURA_MOD_MAX_AFFECTED_TARGETS, m_spellInfo);
+            maxTargets = adjusted > 0 ? uint32(adjusted) : 0u;
+            if (Player* modOwner = m_caster->GetSpellModOwner())
+                modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_MAX_TARGETS, maxTargets, this);
             Acore::Containers::RandomResize(targets, maxTargets);
         }
 
@@ -1923,7 +1936,15 @@ void Spell::SelectImplicitCasterObjectTargets(SpellEffIndex effIndex, SpellImpli
 
 void Spell::SelectImplicitTargetObjectTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType)
 {
-    ASSERT((m_targets.GetObjectTarget() || m_targets.GetItemTarget()) && "Spell::SelectImplicitTargetObjectTargets - no explicit object or item target available!");
+    // The explicit target can vanish between a script queuing a triggered cast and the cast
+    // itself (SpellCastTargets::Update no longer finds it on the caster's map). Skip the
+    // effect instead of stopping the whole server on an assertion.
+    if (!m_targets.GetObjectTarget() && !m_targets.GetItemTarget())
+    {
+        LOG_ERROR("spells", "Spell::SelectImplicitTargetObjectTargets - spell {} cast by {} has no explicit object or item target, effect {} skipped",
+            m_spellInfo->Id, m_caster->GetGUID().ToString(), uint32(effIndex));
+        return;
+    }
 
     WorldObject* target = m_targets.GetObjectTarget();
 
@@ -2257,6 +2278,9 @@ void Spell::SearchChainTargets(std::list<WorldObject*>& targets, uint32 chainTar
     // per-spell override from spell_jump_distance table
     if (m_spellInfo->JumpDistance > 0.0f)
         jumpRadius = m_spellInfo->JumpDistance;
+
+    if (Player* modOwner = m_caster->GetSpellModOwner())
+        modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_JUMP_DISTANCE, jumpRadius, this);
 
     // chain lightning/heal spells and similar - allow to jump at larger distance and go out of los
     bool isBouncingFar = (m_spellInfo->HasAttribute(SPELL_ATTR4_BOUNCY_CHAIN_MISSILES)
@@ -3647,7 +3671,9 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
     }
 
     //Prevent casting at cast another spell (ServerSide check)
-    if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_CAST_IN_PROGRESS) && m_caster->IsNonMeleeSpellCast(false, true, true, m_spellInfo->Id == 75) && m_cast_count)
+    if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_CAST_IN_PROGRESS) &&
+        !m_caster->CanCastDuringChannel(m_spellInfo) &&
+        m_caster->IsNonMeleeSpellCast(false, true, true, m_spellInfo->Id == 75) && m_cast_count)
     {
         SendCastResult(SPELL_FAILED_SPELL_IN_PROGRESS);
         finish(false);
@@ -3699,7 +3725,9 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
 
     // don't allow channeled spells / spells with cast time to be casted while moving
     // (even if they are interrupted on moving, spells with almost immediate effect get to have their effect processed before movement interrupter kicks in)
-    if ((m_spellInfo->IsChanneled() || m_casttime) && m_caster->IsPlayer() && m_caster->isMoving() && m_spellInfo->InterruptFlags & SPELL_INTERRUPT_FLAG_MOVEMENT && !IsTriggered())
+    if ((m_spellInfo->IsChanneled() || m_casttime) && m_caster->IsPlayer() && m_caster->isMoving() &&
+        m_spellInfo->InterruptFlags & SPELL_INTERRUPT_FLAG_MOVEMENT && !IsTriggered() &&
+        !m_caster->CanCastSpellWhileMoving(m_spellInfo))
     {
         // 1. Has casttime, 2. Or doesn't have flag to allow action during channel
         if (m_casttime || !m_spellInfo->IsActionAllowedChannel())
@@ -3795,8 +3823,18 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
     //Containers for channeled spells have to be set
     //TODO:Apply this to all casted spells if needed
     // Why check duration? 29350: channelled triggers channelled
-    if (HasTriggeredCastFlag(TRIGGERED_CAST_DIRECTLY) && (!m_spellInfo->IsChanneled() || !m_spellInfo->GetMaxDuration()))
+    if ((HasTriggeredCastFlag(TRIGGERED_CAST_DIRECTLY) && (!m_spellInfo->IsChanneled() || !m_spellInfo->GetMaxDuration())) ||
+        (m_caster->IsPlayer() && m_caster->getClass() == CLASS_NECROMANCER && m_spellInfo->Id == 692242) ||
+        (m_caster->IsPlayer() && m_caster->getClass() == CLASS_STARCALLER && m_spellInfo->Id == 800386))
+    {
+        // SPELL_ATTR4_ALLOW_CAST_WHILE_CASTING adds TRIGGERED_CAST_DIRECTLY to ordinary player
+        // casts, which sends them down this branch and past the global cooldown their own
+        // StartRecoveryTime asks for. Real triggered casts carry TRIGGERED_IGNORE_GCD through
+        // TRIGGERED_FULL_MASK and still skip it. Trigger before cast(), which may finish the spell.
+        if (m_spellInfo->HasAttribute(SPELL_ATTR4_ALLOW_CAST_WHILE_CASTING) && !HasTriggeredCastFlag(TRIGGERED_IGNORE_GCD))
+            TriggerGlobalCooldown();
         cast(true);
+    }
     else
     {
         // stealth must be removed at cast starting (at show channel bar)
@@ -3809,9 +3847,14 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
             {
                 exceptSpellId = m_spellInfo->Id;
             }
+            // CoA: gathering and opening keep a Venomancer's Sea Serpent Form; only combat casts end it.
+            else if (m_spellInfo->HasEffect(SPELL_EFFECT_OPEN_LOCK))
+            {
+                exceptSpellId = 803212;
+            }
 
-            m_caster->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_CAST, exceptSpellId, m_spellInfo->Id == 75);
-            m_caster->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_SPELL_ATTACK, exceptSpellId, m_spellInfo->Id == 75);
+            m_caster->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_CAST, exceptSpellId, m_spellInfo->Id == 75, m_spellInfo);
+            m_caster->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_SPELL_ATTACK, exceptSpellId, m_spellInfo->Id == 75, m_spellInfo);
         }
 
         m_caster->SetCurrentCastedSpell(this);
@@ -4152,6 +4195,10 @@ void Spell::_cast(bool skipCheck)
 
     // we must send smsg_spell_go packet before m_castItem delete in TakeCastItem()...
     SendSpellGo();
+
+    // The client starts the DBC category cooldown by itself on cast; a charged spell has none
+    if (m_spellInfo->MaxCharges && m_spellInfo->CategoryRecoveryTime && m_caster->IsPlayer())
+        m_caster->ToPlayer()->SendClearCooldown(m_spellInfo->Id, m_caster);
 
     bool resetAttackTimers = IsAutoActionResetSpell() && !m_spellInfo->HasAttribute(SPELL_ATTR2_DO_NOT_RESET_COMBAT_TIMERS);
     if (resetAttackTimers)
@@ -4654,7 +4701,9 @@ void Spell::update(uint32 difftime)
     // check if the player caster has moved before the spell finished
     // xinef: added preparing state (real cast, skip channels as they have other flags for this)
     if ((m_caster->IsPlayer() && m_timer != 0) &&
-            m_caster->isMoving() && (m_spellInfo->InterruptFlags & SPELL_INTERRUPT_FLAG_MOVEMENT) && m_spellState == SPELL_STATE_PREPARING &&
+            m_caster->isMoving() &&
+            !m_caster->CanCastSpellWhileMoving(m_spellInfo) &&
+            (m_spellInfo->InterruptFlags & SPELL_INTERRUPT_FLAG_MOVEMENT) && m_spellState == SPELL_STATE_PREPARING &&
             (m_spellInfo->Effects[0].Effect != SPELL_EFFECT_STUCK || !m_caster->HasUnitMovementFlag(MOVEMENTFLAG_FALLING_FAR)))
     {
         // don't cancel for melee, autorepeat, triggered and instant spells
@@ -5657,7 +5706,11 @@ void Spell::TakePower()
     // health as power used
     if (PowerType == POWER_HEALTH)
     {
-        m_caster->ModifyHealth(-(int32)m_powerCost);
+        int32 spent = m_caster->ModifyHealth(-(int32)m_powerCost);
+        if (spent < 0 && m_caster->IsPlayer() && m_caster->getClass() == CLASS_SON_OF_ARUGAL &&
+            m_spellInfo->SpellFamilyName == 26 && !IsTriggered() &&
+            m_caster->HasAura(681078 /*Pooled Vitality, talent*/))
+            SetScriptValue(680687 /*Pooled Vitality*/, 1);
         return;
     }
 
@@ -6082,7 +6135,13 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
             checkForm = false;
             break;
         }
-        if (checkForm)
+        // CoA: Venomancer forms are stances, not shapeshift-locked kits; let a mount cast drop
+        // them the way Unit::Mount does for every other player, instead of refusing the cast.
+        bool prophetMount = m_caster->IsPlayer() && m_caster->getClass() == CLASS_PROPHET &&
+            (m_spellInfo->Effects[EFFECT_0].ApplyAuraName == SPELL_AURA_MOUNTED ||
+                m_spellInfo->Effects[EFFECT_1].ApplyAuraName == SPELL_AURA_MOUNTED ||
+                m_spellInfo->Effects[EFFECT_2].ApplyAuraName == SPELL_AURA_MOUNTED);
+        if (checkForm && !prophetMount)
         {
             // Cannot be used in this stance/form
             SpellCastResult shapeError = m_spellInfo->CheckShapeshift(m_caster->GetShapeshiftForm());
@@ -6155,7 +6214,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
     }
 
     // Reject movement-sensitive autorepeat casts, but allow wand attacks while moving.
-    if (m_caster->IsPlayer() && m_caster->ToPlayer()->isMoving() && !IsTriggered())
+    if (m_caster->IsPlayer() && m_caster->ToPlayer()->isMoving() && !IsTriggered() &&
+        !m_caster->CanCastSpellWhileMoving(m_spellInfo))
     {
         bool const autoRepeatBlockedByMovement = IsAutoRepeat() && !m_spellInfo->IsWandAutoRepeat();
         bool const auraInterruptedByMovement = (m_spellInfo->AuraInterruptFlags & AURA_INTERRUPT_FLAG_NOT_SEATED) != 0;
@@ -6242,8 +6302,30 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
         if (target != m_caster)
         {
             // Must be behind the target
-            if (m_spellInfo->HasAttribute(SPELL_ATTR0_CU_REQ_CASTER_BEHIND_TARGET) && target->HasInArc(static_cast<float>(M_PI), m_caster))
-                return SPELL_FAILED_NOT_BEHIND;
+            if (m_spellInfo->HasAttribute(SPELL_ATTR0_CU_REQ_CASTER_BEHIND_TARGET) &&
+                target->HasInArc(static_cast<float>(M_PI), m_caster))
+            {
+                bool ignored = false;
+                for (AuraEffect const* effect : m_caster->GetAuraEffectsByType(SPELL_AURA_OVERRIDE_CLASS_SCRIPTS))
+                    if (effect->GetMiscValue() == ASCENSION_IGNORE_BEHIND_REQUIREMENT &&
+                        effect->IsAffectedOnSpell(m_spellInfo) &&
+                        (effect->GetMiscValueB() == ASCENSION_POSITION_SCOPE_ALL ||
+                            (effect->GetMiscValueB() == ASCENSION_POSITION_SCOPE_MONSTERS && !target->IsPlayer())))
+                    {
+                        ignored = true;
+                        break;
+                    }
+                if (!ignored)
+                    for (AuraEffect const* effect : m_caster->GetAuraEffectsByType(SPELL_AURA_ASCENSION_IGNORE_POSITIONAL))
+                        if (effect->IsAffectedOnSpell(m_spellInfo) &&
+                            (effect->GetMiscValue() != ASCENSION_IGNORE_POSITIONAL_VERSUS_MONSTERS || !target->IsPlayer()))
+                        {
+                            ignored = true;
+                            break;
+                        }
+                if (!ignored)
+                    return SPELL_FAILED_NOT_BEHIND;
+            }
 
             // Target must be facing you
             if (m_spellInfo->HasAttribute(SPELL_ATTR0_CU_REQ_TARGET_FACING_CASTER) && !target->HasInArc(static_cast<float>(M_PI), m_caster))
@@ -6367,9 +6449,46 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
             return locRes;
     }
 
-    // not let players cast spells at mount (and let do it to creatures)
+    // Divine Charge explicitly permits its recipients to cast on the finite steed.
+    bool divineSteed = m_caster->IsOnDivineSteed();
+    bool tinkerMechsuitConsumable = m_CastItem && m_CastItem->GetTemplate()->Class == ITEM_CLASS_CONSUMABLE;
+    bool const inTinkerMechsuit = m_caster->IsPlayer() && m_caster->ToPlayer()->IsInTinkerMechsuit();
+    bool tinkerMechsuitRacial = false;
+    if (inTinkerMechsuit && m_spellInfo->SpellFamilyName != 34 && !tinkerMechsuitConsumable)
+    {
+        SkillLineAbilityMapBounds bounds = sSpellMgr->GetSkillLineAbilityMapBounds(m_spellInfo->Id);
+        for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
+        {
+            switch (itr->second->SkillLine)
+            {
+                case SKILL_RACIAL_HUMAN:
+                case SKILL_ORC_RACIAL:
+                case SKILL_RACIAL_DWARVEN:
+                case SKILL_RACIAL_NIGHT_ELF:
+                case SKILL_RACIAL_UNDED:
+                case SKILL_RACIAL_TAUREN:
+                case SKILL_RACIAL_GNOME:
+                case SKILL_RACIAL_TROLL:
+                case SKILL_RACIAL_BLOODELF:
+                case SKILL_RACIAL_DRAENEI:
+                case 11125:
+                case 11760:
+                    tinkerMechsuitRacial = true;
+                    break;
+                default:
+                    break;
+            }
+            if (tinkerMechsuitRacial)
+                break;
+        }
+    }
+    bool tinkerMechsuit = inTinkerMechsuit &&
+        (m_spellInfo->SpellFamilyName == 34 || tinkerMechsuitConsumable || tinkerMechsuitRacial);
     if (m_caster->IsMounted() && m_caster->IsPlayer() && !HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_MOUNTED_OR_ON_VEHICLE) &&
-            !m_spellInfo->IsPassive() && !m_spellInfo->HasAttribute(SPELL_ATTR0_ALLOW_WHILE_MOUNTED))
+            !m_spellInfo->IsPassive() && !m_spellInfo->HasAttribute(SPELL_ATTR0_ALLOW_WHILE_MOUNTED) && !divineSteed &&
+            !tinkerMechsuit &&
+            !(m_caster->getClass() == CLASS_STARCALLER && (m_caster->HasAura(704772) || m_caster->HasAura(707752)) &&
+                !m_caster->IsInFlight()))
     {
         if (m_caster->IsInFlight())
             return SPELL_FAILED_NOT_ON_TAXI;
@@ -6564,7 +6683,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
             case SPELL_EFFECT_POWER_DRAIN:
                 {
                     // Can be area effect, Check only for players and not check if target - caster (spell can have multiply drain/burn effects)
-                    if (m_caster->IsPlayer())
+                    // A burn riding on direct damage must not block the damage against targets without that power
+                    if (m_caster->IsPlayer() && !m_spellInfo->HasEffect(SPELL_EFFECT_SCHOOL_DAMAGE))
                         if (Unit* target = m_targets.GetUnitTarget())
                             if (target != m_caster && !target->HasActivePowerType(Powers(m_spellInfo->Effects[i].MiscValue)))
                                 return SPELL_FAILED_BAD_TARGETS;
@@ -7118,14 +7238,19 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
                     InstanceTemplate const* it = sObjectMgr->GetInstanceTemplate(m_caster->GetMapId());
                     if (it)
                         allowMount = it->AllowMount;
-                    if (m_caster->IsPlayer() && !allowMount && !m_spellInfo->AreaGroupId)
+                    // Mechsuit is a combat form; its mount helper carries the suit's model and form.
+                    bool tinkerMechsuit = m_spellInfo->Id == 803451 && m_caster->getClass() == CLASS_TINKER;
+                    if (m_caster->IsPlayer() && !allowMount && !m_spellInfo->AreaGroupId && !tinkerMechsuit)
                         return SPELL_FAILED_NO_MOUNTS_ALLOWED;
 
-                    if (m_caster->IsInDisallowedMountForm())
+                    // CoA: a Venomancer's Beetle/Spider stance is dropped by the mount itself.
+                    if (m_caster->IsInDisallowedMountForm() &&
+                        !(m_caster->IsPlayer() && m_caster->getClass() == CLASS_PROPHET))
                         return SPELL_FAILED_NOT_SHAPESHIFT;
 
                     // xinef: dont allow to cast mounts in specific transforms
-                    if (m_caster->getTransForm())
+                    if (m_caster->getTransForm() &&
+                        !(m_caster->IsPlayer() && m_caster->getClass() == CLASS_PROPHET))
                         if (SpellInfo const* transformSpellInfo = sSpellMgr->GetSpellInfo(m_caster->getTransForm()))
                             if (transformSpellInfo->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES) &&
                                     !transformSpellInfo->HasAttribute(SpellAttr0(SPELL_ATTR0_ALLOW_WHILE_MOUNTED | SPELL_ATTR0_AURA_IS_DEBUFF)))
@@ -7308,6 +7433,18 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
     if (m_spellInfo->HasAttribute(SPELL_ATTR6_NOT_AN_ATTACK))
         return SPELL_CAST_OK;
 
+    // Draconic Aspect carries SPELL_ATTR0_ALLOW_WHILE_MOUNTED, which exempts it from the mounted
+    // cast prevention below. Entering it on a mount dismounts the caster instead of being refused;
+    // a taxi flight is the exception, where the form is not allowed at all.
+    if (m_spellInfo->Id == 802117 && m_caster->IsMounted())
+    {
+        if (m_caster->IsInFlight())
+            return SPELL_FAILED_NOT_ON_TAXI;
+
+        m_caster->Dismount();
+        m_caster->RemoveAurasByType(SPELL_AURA_MOUNTED);
+    }
+
     uint8 school_immune = 0;
     uint64 mechanic_immune = 0;
     uint32 dispel_immune = 0;
@@ -7359,6 +7496,9 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
                 // Hand of Freedom, can be used while sapped and while under fear-mechanic stuns (e.g. Intimidating Shout primary target)
                 if (m_spellInfo->Id == 1044)
                     mask |= (1ULL << MECHANIC_SAPPED) | (1ULL << MECHANIC_FEAR);
+                // Burning Rage (Knight of Xoroth), usable under Gouge-type knockout stuns
+                if (sSpellMgr->GetFirstSpellInChain(m_spellInfo->Id) == 520295)
+                    mask |= 1ULL << MECHANIC_KNOCKOUT;
                 Unit::AuraEffectList const& stunAuras = m_caster->GetAuraEffectsByType(SPELL_AURA_MOD_STUN);
                 for (Unit::AuraEffectList::const_iterator i = stunAuras.begin(); i != stunAuras.end(); ++i)
                 {
@@ -7424,6 +7564,9 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
                                     // Hand of Freedom, can be used while sapped and while under fear-mechanic stuns (e.g. Intimidating Shout primary target)
                                     if (m_spellInfo->Id == 1044)
                                         mask |= (1ULL << MECHANIC_SAPPED) | (1ULL << MECHANIC_FEAR);
+                                    // Burning Rage (Knight of Xoroth), usable under Gouge-type knockout stuns
+                                    if (sSpellMgr->GetFirstSpellInChain(m_spellInfo->Id) == 520295)
+                                        mask |= 1ULL << MECHANIC_KNOCKOUT;
 
                                     if (!usableInStun || !(auraInfo->GetAllEffectsMechanicMask() & mask))
                                         return SPELL_FAILED_STUNNED;
@@ -7583,7 +7726,7 @@ SpellCastResult Spell::CheckRange(bool strict)
         }
 
         // Check min range - for ranged spells, min range is the spell's min range + melee range (no leeway)
-        if (range_type == SPELL_RANGE_RANGED && !loneWolfShot)
+        if (range_type == SPELL_RANGE_RANGED && !loneWolfShot && !m_caster->IgnoresSpellMinRange(m_spellInfo))
         {
             float minRangeCombined = min_range + m_caster->GetMeleeRange(target);
             if (m_caster->IsWithinRange(target, minRangeCombined))
@@ -9032,10 +9175,14 @@ SpellCastResult Spell::CanOpenLock(uint32 effIndex, uint32 lockId, SkillType& sk
 
                         // skill bonus provided by casting spell (mostly item spells)
                         // add the effect base points modifier from the spell casted (cheat lock / skeleton key etc.)
-                        if ((m_spellInfo->Effects[effIndex].TargetA.GetTarget() == TARGET_GAMEOBJECT_ITEM_TARGET || m_spellInfo->Effects[effIndex].TargetB.GetTarget() == TARGET_GAMEOBJECT_ITEM_TARGET)
-                            && !m_spellInfo->IsAbilityOfSkillType(SKILL_LOCKPICKING))
+                        SpellEffectInfo const& effect = m_spellInfo->Effects[effIndex];
+                        bool const hasClassLockBonus = m_spellInfo->Id == 570122 || m_spellInfo->Id == 804662 ||
+                                                       m_spellInfo->Id == 804154;
+                        if ((effect.TargetA.GetTarget() == TARGET_GAMEOBJECT_ITEM_TARGET ||
+                            effect.TargetB.GetTarget() == TARGET_GAMEOBJECT_ITEM_TARGET) &&
+                            (!m_spellInfo->IsAbilityOfSkillType(SKILL_LOCKPICKING) || hasClassLockBonus))
                         {
-                            skillValue += m_spellInfo->Effects[effIndex].CalcValue();
+                            skillValue += effect.CalcValue(m_caster);
                         }
 
                         if (skillValue < reqSkillValue)

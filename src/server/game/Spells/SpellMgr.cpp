@@ -327,6 +327,54 @@ int32 GetDiminishingReturnsLimitDuration(DiminishingGroup group, SpellInfo const
     if (!IsDiminishingReturnsGroupDurationLimited(group))
         return 0;
 
+    // CoA classes: the limits against players that the tooltips name
+    // Stone Grip's active tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 37 && spellproto->Id == 800145)
+        return 8 * IN_MILLISECONDS;
+
+    // Gaze of Ysera's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 30 && spellproto->Id == 806148)
+        return 8 * IN_MILLISECONDS;
+
+    // Amphibimorph's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 19 && spellproto->Id == 692210)
+        return 8 * IN_MILLISECONDS;
+
+    // Hir'eek's Jinx's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 19 && spellproto->Id == 803325)
+        return 8 * IN_MILLISECONDS;
+
+    // Scarlet Delirium's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 26 && (spellproto->SpellFamilyFlags[2] & 0x100) &&
+        spellproto->Effects[EFFECT_0].IsAura(SPELL_AURA_MOD_FEAR))
+        return 8 * IN_MILLISECONDS;
+
+    // Blackjack's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 27 && spellproto->Id == 520568)
+        return 8 * IN_MILLISECONDS;
+
+    // Whipvine Arrow's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 27 && spellproto->Id == 806342)
+        return 8 * IN_MILLISECONDS;
+
+    if (spellproto->SpellFamilyName == 25 && spellproto->Id == 560963)
+        return 6 * IN_MILLISECONDS;
+
+    // Enslave Elemental's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 20 && spellproto->Id == 954534)
+        return 8 * IN_MILLISECONDS;
+
+    if (spellproto->SpellFamilyName == 33 && spellproto->Id == 570125)
+        return 8 * IN_MILLISECONDS;
+
+    // Call of the Maelstrom's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 22 && spellproto->Id == 654545)
+        return 8 * IN_MILLISECONDS;
+
+    // Skull Smash's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 18 && spellproto->Id == 560532)
+        return 8 * IN_MILLISECONDS;
+
     // Explicit diminishing duration
     switch (spellproto->SpellFamilyName)
     {
@@ -3750,6 +3798,9 @@ void SpellMgr::LoadSpellInfoCustomAttributes()
         }
 
         sScriptMgr->OnLoadSpellCustomAttr(spellInfo);
+
+        // Module hooks can change effect targets after the initial mask was cached.
+        spellInfo->_InitializeExplicitTargetMask();
     }
 
     // Xinef: addition for binary spells, ommit spells triggering other spells

@@ -882,7 +882,7 @@ public:
 
     bool isTargetableForAttack(bool checkFakeDeath = true, Unit const* byWho = nullptr) const;
     bool IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell = nullptr) const;
-    bool _IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, WorldObject const* obj = nullptr) const;
+    bool _IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, WorldObject const* obj = nullptr, bool ignoreStealth = false) const;
     bool IsValidAssistTarget(Unit const* target) const;
     bool _IsValidAssistTarget(Unit const* target, SpellInfo const* bySpell) const;
 
@@ -1040,7 +1040,7 @@ public:
     void HandleProcExtraAttackFor(Unit* victim, uint32 count);
     void SetLastExtraAttackSpell(uint32 spellId) { _lastExtraAttackSpell = spellId; }
     [[nodiscard]] uint32 GetLastExtraAttackSpell() const { return _lastExtraAttackSpell; }
-    void AddExtraAttacks(uint32 count);
+    void AddExtraAttacks(uint32 count, ObjectGuid const& target = ObjectGuid::Empty);
 
     // Combot points system
     [[nodiscard]] uint8 GetComboPoints(Unit const* who = nullptr) const { return (who && m_comboTarget != who) ? 0 : m_comboPoints; }
@@ -1586,6 +1586,12 @@ public:
     [[nodiscard]] int32 GetTotalCritDamageBonusAuraModifier(uint32 schoolMask, SpellDmgClass dmgClass) const;
     // CoA: true if a periodic haste aura (other than Spell Weaver form) affects the spell
     [[nodiscard]] bool HasDurationShorteningPeriodicHaste(SpellInfo const* affectedSpell) const;
+    // CoA classes: casts and channels that allow moving, dodging, parrying or blocking
+    bool CanCastSpellWhileMoving(SpellInfo const* info) const;
+    bool CanDefendDuringChannel(Unit const* attacker) const;
+    bool CanDefendDuringCast(Unit const* attacker) const;
+    // CoA: Barbarian's Defiance
+    [[nodiscard]] float GetHealthBasedDamageTakenMultiplier() const;
     // CoA classes: spells allowed while a channel runs
     [[nodiscard]] bool CanCastDuringChannel(SpellInfo const* info) const;
     // CoA: bosses and knockback-immune creatures ignore forced movement
@@ -1669,7 +1675,7 @@ public:
     // set withDelayed to true to account delayed spells as casted
     // delayed+channeled spells are always accounted as casted
     // we can skip channeled or delayed checks using flags
-    [[nodiscard]] bool IsNonMeleeSpellCast(bool withDelayed, bool skipChanneled = false, bool skipAutorepeat = false, bool isAutoshoot = false, bool skipInstant = true) const;
+    [[nodiscard]] bool IsNonMeleeSpellCast(bool withDelayed, bool skipChanneled = false, bool skipAutorepeat = false, bool isAutoshoot = false, bool skipInstant = true, bool skipGeneric = false) const;
 
     // set withDelayed to true to interrupt delayed spells too
     // delayed+channeled spells are always interrupted
@@ -1678,6 +1684,7 @@ public:
     // target dependent range checks
     float GetSpellMaxRangeForTarget(Unit const* target, SpellInfo const* spellInfo) const;
     float GetSpellMinRangeForTarget(Unit const* target, SpellInfo const* spellInfo) const;
+    bool IgnoresSpellMinRange(SpellInfo const* spellInfo) const; // CoA
 
     // Spell interrupt
     [[nodiscard]] uint32 GetInterruptMask() const { return m_interruptMask; }
@@ -1992,6 +1999,7 @@ public:
     [[nodiscard]] uint32 GetMountID() const { return GetUInt32Value(UNIT_FIELD_MOUNTDISPLAYID); }
     void Mount(uint32 mount, uint32 vehicleId = 0, uint32 creatureEntry = 0);
     void Dismount();
+    [[nodiscard]] bool IsOnDivineSteed() const; // CoA: Templar's Divine Charge
     [[nodiscard]] bool IsInDisallowedMountForm() const;
 
     // Followers
@@ -2065,7 +2073,8 @@ public:
     [[nodiscard]] bool IsInFeralForm() const
     {
         ShapeshiftForm form = GetShapeshiftForm();
-        return form == FORM_CAT || form == FORM_BEAR || form == FORM_DIREBEAR || form == FORM_GHOSTWOLF; // Xinef: added shamans Ghost Wolf, should behave exactly like druid forms
+        return form == FORM_CAT || form == FORM_BEAR || form == FORM_DIREBEAR || form == FORM_GHOSTWOLF || // Xinef: added shamans Ghost Wolf, should behave exactly like druid forms
+               form == FORM_VENOMANCER_SPIDER || form == FORM_VENOMANCER_BEETLE; // CoA: Venomancer forms use natural weapons too
     }
 
     // Unit transform

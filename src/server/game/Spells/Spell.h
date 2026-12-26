@@ -25,6 +25,7 @@
 #include "SharedDefines.h"
 #include "SpellInfo.h"
 #include "Unit.h"
+#include <array>
 #include <algorithm>
 #include <functional>
 #include <memory>
@@ -306,6 +307,9 @@ struct TriggeredByAuraSpellData
     uint32 tickNumber;
 };
 
+// CoA: spell effect 165, also used by the class scripts. A zero delta resets the cooldown.
+void ModifyAscensionCooldown(Player* player, uint32 spellId, int32 delta, bool resetCategory);
+
 class Spell
 {
     friend void Unit::SetCurrentCastedSpell(Spell* pSpell);
@@ -369,6 +373,28 @@ public:
     void EffectThreat(SpellEffIndex effIndex);
     void EffectHealMaxHealth(SpellEffIndex effIndex);
     void EffectInterruptCast(SpellEffIndex effIndex);
+    void EffectAscensionModifyCooldown(SpellEffIndex effIndex);
+    void EffectAscensionRestoreBaseManaPct(SpellEffIndex effIndex);
+    void EffectAscensionHealthPctDamage(SpellEffIndex effIndex);
+    void EffectDelayedTriggerSpell(SpellEffIndex effIndex);
+    void EffectAscensionPlayMovie(SpellEffIndex effIndex);
+    void EffectAscensionPlaySpellVisualKit(SpellEffIndex effIndex);
+    void EffectAscensionSpreadAura(SpellEffIndex effIndex);
+    void EffectAscensionSpellFanout(SpellEffIndex effIndex);
+    void EffectAscensionRefreshAura(SpellEffIndex effIndex);
+    void EffectAscensionModifyFamilyDotDuration(SpellEffIndex effIndex);
+    void EffectAscensionModifyAuraStacks(SpellEffIndex effIndex);
+    void EffectAscensionModifyAuraStacksBySpell(SpellEffIndex effIndex);
+    void EffectAscensionModifyAuraDuration(SpellEffIndex effIndex);
+    void EffectAscensionModifyAuraCharges(SpellEffIndex effIndex);
+    void EffectAscensionTriggerSpellWithDuration(SpellEffIndex effIndex);
+    void EffectAscensionModifyCooldownPct(SpellEffIndex effIndex);
+    void EffectAscensionRestoreBaseHealthPct(SpellEffIndex effIndex);
+    void EffectAscensionPctDamage(SpellEffIndex effIndex);
+    void EffectAscensionFaceNearestPlayer(SpellEffIndex effIndex);
+    void EffectAscensionTriggerSpellDelayed(SpellEffIndex effIndex);
+    void EffectAscensionResetCooldown(SpellEffIndex effIndex);
+    void EffectAscensionModifyFamilyCooldown(SpellEffIndex effIndex);
     void EffectAscensionRestoreSpellCharges(SpellEffIndex effIndex);
     void EffectSummonObjectWild(SpellEffIndex effIndex);
     void EffectScriptEffect(SpellEffIndex effIndex);
@@ -717,6 +743,8 @@ public:
     uint8 m_spellFlags;                                 // for spells whose target was changed in cast i.e. due to reflect
     mutable uint32 m_scriptEventMask;                   // CoA: per-cast script event bookkeeping
     std::map<uint32, uint64> m_scriptValues;            // CoA: script snapshots, keyed by spell id
+    std::array<std::vector<ObjectGuid>, MAX_SPELL_EFFECTS> m_ascensionSpreadTargets;
+    std::array<bool, MAX_SPELL_EFFECTS> m_ascensionSpreadSelectionReady{};
     uint32 m_scriptHealthLeechDamage = 0;               // CoA
     uint32 m_scriptHealingIncludingOverheal = 0;        // CoA
     std::optional<float> m_jumpFinalOrientation;        // CoA

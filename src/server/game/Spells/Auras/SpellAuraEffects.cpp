@@ -450,7 +450,7 @@ AuraEffect::AuraEffect(Aura* base, uint8 effIndex, int32* baseAmount, Unit* cast
 
     m_amount = CalculateAmount(caster);
     m_casterLevel = caster ? caster->GetLevel() : 0;
-    m_applyResilience = caster && caster->CanApplyResilience();
+    m_applyResilience = caster && caster->CanApplyResilience() && !m_spellInfo->AscensionInheritsResolvedAmount;
 
     CalculateSpellMod();
 
@@ -637,6 +637,28 @@ int32 AuraEffect::CalculateAmount(Unit* caster)
 
     sScriptMgr->OnAfterAuraEffectCalculateAmount(this, caster, amount);
 
+    // Aura 317's healing clauses use independent healing-taken auras in the
+    // copied data. This channel modifies only the completed absorb capacity.
+    if (amount > 0 && GetBase()->GetType() == UNIT_AURA_TYPE &&
+        (GetAuraType() == SPELL_AURA_SCHOOL_ABSORB || GetAuraType() == SPELL_AURA_MANA_SHIELD))
+    {
+        Unit* target = GetBase()->GetUnitOwner();
+        if (Unit* caster = GetCaster(); caster && caster->IsPlayer() &&
+            ((caster->ToPlayer()->getClass() == CLASS_PYROMANCER && m_spellInfo->SpellFamilyName == 30) ||
+             (caster->ToPlayer()->getClass() == CLASS_CULTIST && m_spellInfo->SpellFamilyName == 31)))
+            target = caster;
+        float const absorbMultiplier = target->GetTotalAuraMultiplier(
+            SPELL_AURA_ASCENSION_MOD_ABSORB_AMOUNT_PCT, [this](AuraEffect const* aurEff)
+            {
+                int32 const schoolMask = aurEff->GetMiscValue();
+                if (schoolMask && !(uint32(schoolMask) & uint32(m_spellInfo->GetSchoolMask())))
+                    return false;
+
+                return !aurEff->HasSpellClassMask() || aurEff->IsAffectedOnSpell(m_spellInfo);
+            });
+        amount = int32(float(amount) * absorbMultiplier);
+    }
+
     amount *= GetBase()->GetStackAmount();
     return amount;
 }
@@ -726,7 +748,8 @@ void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
         // possibly we should not reset periodic timers only when aura is triggered by proc
         // or maybe there's a spell attribute somewhere
         bool resetPeriodicTimer = create
-                                  || ((GetAuraType() != SPELL_AURA_PERIODIC_DAMAGE) && (GetAuraType() != SPELL_AURA_PERIODIC_DAMAGE_PERCENT));
+                                  || ((GetAuraType() != SPELL_AURA_PERIODIC_DAMAGE) && (GetAuraType() != SPELL_AURA_PERIODIC_DAMAGE_PERCENT) &&
+                                      (GetAuraType() != SPELL_AURA_PERIODIC_LEECH));
 
         if (resetPeriodicTimer)
         {
@@ -753,6 +776,17 @@ void AuraEffect::CalculateSpellMod()
     {
         case SPELL_AURA_ADD_FLAT_MODIFIER:
         case SPELL_AURA_ADD_PCT_MODIFIER:
+            // Ascension spells carry MiscValues outside the 3.3.5a SpellModOp
+            // range. Player::AddSpellMod indexes m_spellMods[op] directly, so an
+            // out-of-range op corrupts memory instead of failing visibly.
+            if (GetMiscValue() < 0 || GetMiscValue() >= MAX_SPELLMOD)
+            {
+                LOG_DEBUG("spells.aura",
+                    "AuraEffect::CalculateSpellMod: spell {} effect {} has out-of-range SpellModOp {}, ignored",
+                    GetId(), uint32(GetEffIndex()), GetMiscValue());
+                break;
+            }
+
             if (!m_spellmod)
             {
                 m_spellmod = new SpellModifier(GetBase());
@@ -794,6 +828,7 @@ void AuraEffect::ChangeAmount(int32 newAmount, bool mark, bool onStackOrReapply)
 
     if (handleMask & AURA_EFFECT_HANDLE_CHANGE_AMOUNT)
     {
+        GetBase()->SetNeedClientUpdateForTargets();
         if (!mark)
             m_amount = newAmount;
         else
@@ -873,6 +908,12 @@ void AuraEffect::HandleEffect(Unit* target, uint8 mode, bool apply)
 void AuraEffect::ApplySpellMod(Unit* target, bool apply)
 {
     if (!m_spellmod || !target->IsPlayer())
+        return;
+
+    // Bramblepatch supplies Grove Tender's cooldown amount only on its caster's own ground.
+    // ApplySpellMod precedes aura application hooks, and a dynamic aura is shared by its recipients.
+    if (GetId() == 807120 && GetEffIndex() == EFFECT_1 && GetSpellInfo()->SpellFamilyName == 37 &&
+        GetCasterGUID() != target->GetGUID())
         return;
 
     target->ToPlayer()->AddSpellMod(m_spellmod, apply);
@@ -1206,6 +1247,10 @@ bool AuraEffect::IsAffectedOnSpell(SpellInfo const* spell) const
     if (!spell)
         return false;
 
+    if (GetAuraType() == SPELL_AURA_MOD_DAMAGE_FROM_CASTER && GetMiscValue() &&
+        !(GetMiscValue() & spell->GetSchoolMask()))
+        return false;
+
     // Check family name and EffectClassMask
     if (!spell->IsAffected(m_spellInfo->SpellFamilyName, m_spellInfo->Effects[m_effIndex].SpellClassMask))
         return false;
@@ -1349,6 +1394,18 @@ bool AuraEffect::CheckEffectProc(AuraApplication* aurApp, ProcEventInfo& eventIn
             // Skip melee hits and spells with wrong school
             if (!spellInfo || !(spellInfo->GetSchoolMask() & GetMiscValue()))
                 return false;
+            break;
+        case SPELL_AURA_214:
+            if (GetMiscValueB() == 1)
+            {
+                Unit* actor = eventInfo.GetActor();
+                DamageInfo* damage = eventInfo.GetDamageInfo();
+                if (!actor || GetCasterGUID() != actor->GetGUID() || !damage || !damage->GetDamage() ||
+                    eventInfo.GetActionTarget() != aurApp->GetTarget() ||
+                    !(eventInfo.GetTypeMask() & PROC_FLAG_TAKEN_PERIODIC) ||
+                    !(GetMiscValue() & eventInfo.GetSchoolMask()))
+                    return false;
+            }
             break;
         case SPELL_AURA_MOD_DAMAGE_FROM_CASTER:
             // Compare casters
@@ -1556,7 +1613,7 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
                 if (!spellInfo || !spellInfo->HasAttribute(SpellAttr0(SPELL_ATTR0_PASSIVE | SPELL_ATTR0_DO_NOT_DISPLAY)))
                     continue;
 
-                if (spellInfo->Stances & (1 << (GetMiscValue() - 1)))
+                if (spellInfo->Stances & (uint64(1) << (GetMiscValue() - 1)))
                     target->CastSpell(target, itr->first, true, nullptr, this, target->GetGUID());
             }
 
@@ -1575,7 +1632,7 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
                 if (!spellInfo || !spellInfo->HasAttribute(SpellAttr0(SPELL_ATTR0_PASSIVE | SPELL_ATTR0_DO_NOT_DISPLAY)) || spellInfo->HasEffect(SPELL_EFFECT_LEARN_SPELL))
                     continue;
 
-                if (spellInfo->Stances & (1 << (GetMiscValue() - 1)))
+                if (spellInfo->Stances & (uint64(1) << (GetMiscValue() - 1)))
                     target->CastSpell(target, itr->first, true, nullptr, this, target->GetGUID());
             }
 
@@ -1589,7 +1646,7 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
                         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(glyph->SpellId);
                         if (!spellInfo || !spellInfo->HasAttribute(SpellAttr0(SPELL_ATTR0_PASSIVE | SPELL_ATTR0_DO_NOT_DISPLAY)))
                             continue;
-                        if (spellInfo->Stances & (1 << (GetMiscValue() - 1)))
+                        if (spellInfo->Stances & (uint64(1) << (GetMiscValue() - 1)))
                             target->CastSpell(target, glyph->SpellId, TriggerCastFlags(TRIGGERED_FULL_MASK & ~(TRIGGERED_IGNORE_SHAPESHIFT | TRIGGERED_IGNORE_CASTER_AURASTATE)), nullptr, this, target->GetGUID());
                     }
                 }
@@ -1599,7 +1656,7 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
             if (player->HasTalent(17007, player->GetActiveSpec()))
             {
                 SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(24932);
-                if (spellInfo && spellInfo->Stances & (1 << (GetMiscValue() - 1)))
+                if (spellInfo && spellInfo->Stances & (uint64(1) << (GetMiscValue() - 1)))
                     target->CastSpell(target, 24932, true, nullptr, this, target->GetGUID());
             }
             // Improved Barkskin - apply/remove armor bonus due to shapeshift
@@ -1720,7 +1777,7 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
         }
 
         // Use the new aura to see on what stance the target will be
-        uint32 newStance = (1 << ((newAura ? newAura->GetMiscValue() : 0) - 1));
+        uint64 newStance = newAura && newAura->GetMiscValue() > 0 ? uint64(1) << (newAura->GetMiscValue() - 1) : 0;
 
         Unit::AuraApplicationMap& tAuras = target->GetAppliedAuras();
         for (Unit::AuraApplicationMap::iterator itr = tAuras.begin(); itr != tAuras.end();)
@@ -2116,6 +2173,12 @@ void AuraEffect::HandleAuraModShapeshift(AuraApplication const* aurApp, uint8 mo
             PowerType = POWER_RAGE;
             break;
 
+        case FORM_VENOMANCER_SPIDER:
+        case FORM_VENOMANCER_BEETLE:
+            if (target->IsPlayer() && target->getClass() == CLASS_PROPHET) // Venomancer
+                PowerType = form == FORM_VENOMANCER_SPIDER ? POWER_ENERGY : POWER_RAGE;
+            break;
+
         case FORM_TREE:                                     // 0x02
         case FORM_TRAVEL:                                   // 0x03
         case FORM_AQUA:                                     // 0x04
@@ -2155,6 +2218,7 @@ void AuraEffect::HandleAuraModShapeshift(AuraApplication const* aurApp, uint8 mo
         {
             case FORM_CAT:
             case FORM_TREE:
+            case ShapeshiftForm(48):
             case FORM_TRAVEL:
             case FORM_AQUA:
             case FORM_BEAR:
@@ -2191,9 +2255,17 @@ void AuraEffect::HandleAuraModShapeshift(AuraApplication const* aurApp, uint8 mo
         if (PowerType != POWER_MANA)
         {
             uint32 oldPower = target->GetPower(PowerType);
+            bool const powerAlreadyActive = target->IsPlayer() &&
+                target->ToPlayer()->HasActivePowerType(PowerType);
             // reset power to default values only at power change
             if (target->getPowerType() != PowerType)
+            {
                 target->setPowerType(PowerType);
+                if (Player* player = target->ToPlayer())
+                    player->UpdateMaxPower(PowerType);
+                if (powerAlreadyActive || (PowerType == POWER_ENERGY && oldPower > target->GetPower(POWER_ENERGY)))
+                    target->SetPower(PowerType, std::min(oldPower, target->GetMaxPower(PowerType)));
+            }
 
             switch (form)
             {
@@ -2210,6 +2282,8 @@ void AuraEffect::HandleAuraModShapeshift(AuraApplication const* aurApp, uint8 mo
                         {
                             case FORM_CAT:
                                 {
+                                    if (powerAlreadyActive)
+                                        break;
                                     int32 basePoints = int32(std::min(oldPower, FurorChance));
                                     target->SetPower(POWER_ENERGY, 0);
                                     target->CastCustomSpell(target, 17099, &basePoints, nullptr, nullptr, true, nullptr, this);
@@ -4357,6 +4431,11 @@ void AuraEffect::HandleAuraModBaseResistancePCT(AuraApplication const* aurApp, u
         return;
 
     Unit* target = aurApp->GetTarget();
+    if (target->IsPlayer() && GetSpellInfo()->Effects[GetEffIndex()].GetItemArmorSubclassMask())
+    {
+        target->UpdateArmor();
+        return;
+    }
     for (uint8 x = SPELL_SCHOOL_NORMAL; x < MAX_SPELL_SCHOOL; x++)
     {
         if (GetMiscValue() & int32(1 << x))
@@ -4365,7 +4444,12 @@ void AuraEffect::HandleAuraModBaseResistancePCT(AuraApplication const* aurApp, u
                 target->ApplyStatPctModifier(UnitMods(UNIT_MOD_RESISTANCE_START + x), BASE_PCT, float(GetAmount()));
             else
             {
-                float amount = target->GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_BASE_RESISTANCE_PCT, 1 << x);
+                float amount = target->GetTotalAuraMultiplier(SPELL_AURA_MOD_BASE_RESISTANCE_PCT,
+                    [target, x](AuraEffect const* effect)
+                    {
+                        return (effect->GetMiscValue() & (1 << x)) &&
+                            (!target->IsPlayer() || !effect->GetSpellInfo()->Effects[effect->GetEffIndex()].GetItemArmorSubclassMask());
+                    });
                 target->SetStatPctModifier(UnitMods(UNIT_MOD_RESISTANCE_START + x), BASE_PCT, amount);
             }
         }
@@ -5172,7 +5256,7 @@ void AuraEffect::HandleAuraModRangedAttackPower(AuraApplication const* aurApp, u
     target->HandleStatFlatModifier(UNIT_MOD_ATTACK_POWER_RANGED, TOTAL_VALUE, float(GetAmount()), apply);
 }
 
-void AuraEffect::HandleAuraModAttackPowerPercent(AuraApplication const* aurApp, uint8 mode, bool apply) const
+void AuraEffect::HandleAuraModAttackPowerPercent(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
 {
     if (!(mode & (AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK | AURA_EFFECT_HANDLE_STAT)))
         return;
@@ -5180,16 +5264,10 @@ void AuraEffect::HandleAuraModAttackPowerPercent(AuraApplication const* aurApp, 
     Unit* target = aurApp->GetTarget();
 
     //UNIT_FIELD_ATTACK_POWER_MULTIPLIER = multiplier - 1
-    if (apply)
-        target->ApplyStatPctModifier(UNIT_MOD_ATTACK_POWER, TOTAL_PCT, float(GetAmount()));
-    else
-    {
-        float amount = target->GetTotalAuraMultiplier(SPELL_AURA_MOD_ATTACK_POWER_PCT);
-        target->SetStatPctModifier(UNIT_MOD_ATTACK_POWER, TOTAL_PCT, amount);
-    }
+    target->SetStatPctModifier(UNIT_MOD_ATTACK_POWER, TOTAL_PCT, target->GetTotalAuraMultiplier(SPELL_AURA_MOD_ATTACK_POWER_PCT));
 }
 
-void AuraEffect::HandleAuraModRangedAttackPowerPercent(AuraApplication const* aurApp, uint8 mode, bool apply) const
+void AuraEffect::HandleAuraModRangedAttackPowerPercent(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
 {
     if (!(mode & (AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK | AURA_EFFECT_HANDLE_STAT)))
         return;
@@ -5200,13 +5278,7 @@ void AuraEffect::HandleAuraModRangedAttackPowerPercent(AuraApplication const* au
         return;
 
     //UNIT_FIELD_RANGED_ATTACK_POWER_MULTIPLIER = multiplier - 1
-    if (apply)
-        target->ApplyStatPctModifier(UNIT_MOD_ATTACK_POWER_RANGED, TOTAL_PCT, float(GetAmount()));
-    else
-    {
-        float amount = target->GetTotalAuraMultiplier(SPELL_AURA_MOD_RANGED_ATTACK_POWER_PCT);
-        target->SetStatPctModifier(UNIT_MOD_ATTACK_POWER_RANGED, TOTAL_PCT, amount);
-    }
+    target->SetStatPctModifier(UNIT_MOD_ATTACK_POWER_RANGED, TOTAL_PCT, target->GetTotalAuraMultiplier(SPELL_AURA_MOD_RANGED_ATTACK_POWER_PCT));
 }
 
 void AuraEffect::HandleAuraModRangedAttackPowerOfStatPercent(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
@@ -5424,6 +5496,13 @@ void AuraEffect::HandleAuraDummy(AuraApplication const* aurApp, uint8 mode, bool
         return;
 
     Unit* target = aurApp->GetTarget();
+
+    if (target->IsPlayer() && GetSpellInfo()->Effects[GetEffIndex()].GetItemArmorSubclassMask())
+        target->UpdateArmor();
+
+    if ((GetId() == 84866 || GetId() == 820054) && target->IsPlayer() &&
+        (mode & AURA_EFFECT_HANDLE_REAL))
+        target->ToPlayer()->UpdateSpellDamageAndHealingBonus();
 
     Unit* caster = GetCaster();
 
@@ -6645,7 +6724,14 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
     //end npcbot
 
     if ((crit = roll_chance_f(GetCritChance())))
+    {
+        uint32 const beforeCritical = damage;
         damage = Unit::SpellCriticalDamageBonus(caster, m_spellInfo, damage, target);
+        if (m_spellInfo->SpellFamilyName == 30 && (m_spellInfo->SpellFamilyFlags[0] & 512))
+            if (AuraEffect const* snapshot = GetBase()->GetEffect(EFFECT_2); snapshot &&
+                snapshot->GetAuraType() == SPELL_AURA_DUMMY && snapshot->GetAmount() > 0)
+                damage += CalculatePct(damage - beforeCritical, snapshot->GetAmount());
+    }
 
     // Derived damage (such as Swipe's bleed) already includes the bot's outgoing damage modifiers.
     // Respect the same caster-modifier exclusion as SpellDamageBonusDone.
@@ -6939,7 +7025,15 @@ void AuraEffect::HandlePeriodicHealAurasTick(Unit* target, Unit* caster) const
         if (GetBase()->GetType() == DYNOBJ_AURA_TYPE)
             damage = caster->SpellHealingBonusDone(target, GetSpellInfo(), damage, DOT, GetEffIndex(), 0.0f, GetBase()->GetStackAmount());
 
-        if (caster && GetBase()->GetType() == UNIT_AURA_TYPE)
+        // These owned HoTs already copied their source heal after outgoing modifiers.
+        if (caster && GetBase()->GetType() == UNIT_AURA_TYPE &&
+            !(GetSpellInfo()->AscensionInheritsResolvedAmount &&
+              ((GetSpellInfo()->SpellFamilyName == 31 && GetSpellInfo()->Id == 520497) ||
+               (GetSpellInfo()->SpellFamilyName == 26 && GetSpellInfo()->Id == 680693) ||
+               (GetSpellInfo()->SpellFamilyName == 34 && GetSpellInfo()->Id == 706255) ||
+               (GetSpellInfo()->SpellFamilyName == 28 && GetSpellInfo()->Id == 561231) ||
+               (GetSpellInfo()->SpellFamilyName == 28 && GetSpellInfo()->Id == 560355) ||
+               (GetSpellInfo()->SpellFamilyName == 33 && GetSpellInfo()->Id == 505370))))
             damage = int32(float(damage) * caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_DONE_PERCENT));
 
         damage = target->SpellHealingBonusTaken(caster, GetSpellInfo(), damage, DOT, GetBase()->GetStackAmount());
@@ -7291,6 +7385,26 @@ void AuraEffect::HandleProcTriggerSpellWithValueAuraProc(AuraApplication* aurApp
     {
         LOG_DEBUG("spells.aura", "AuraEffect::HandleProcTriggerSpellWithValueAuraProc: Could not trigger spell {} from aura {} proc, because the spell does not have an entry in Spell.dbc.", triggerSpellId, GetId());
     }
+}
+
+void AuraEffect::HandleAscensionPercentEventProc(AuraApplication* aurApp, ProcEventInfo& eventInfo)
+{
+    if (GetId() != 277785 && GetId() != 280375 && GetId() != 277082 && GetId() != 280220 &&
+        GetId() != 280225 && GetId() != 280365 && GetId() != 281050 && GetId() != 289261 &&
+        GetId() != 707615)
+        return;
+    Unit* owner = aurApp->GetTarget();
+    Unit* target = (GetId() == 280225 || GetId() == 280365 || GetId() == 289261) ? owner :
+        (GetId() == 281050 ? eventInfo.GetActor() : eventInfo.GetActionTarget());
+    DamageInfo const* damage = eventInfo.GetDamageInfo();
+    uint32 const trigger = GetSpellInfo()->Effects[GetEffIndex()].TriggerSpell;
+    if (!owner || !target || !damage || !damage->GetDamage() || GetAmount() <= 0 ||
+        !sSpellMgr->GetSpellInfo(trigger))
+        return;
+    int32 const amount = int32(std::min<uint64>(std::numeric_limits<int32>::max(),
+        uint64(damage->GetDamage()) * uint32(GetAmount()) / 100));
+    if (amount)
+        owner->CastCustomSpell(target, trigger, &amount, nullptr, nullptr, true, nullptr, this);
 }
 
 void AuraEffect::HandleProcTriggerDamageAuraProc(AuraApplication* aurApp, ProcEventInfo& eventInfo)

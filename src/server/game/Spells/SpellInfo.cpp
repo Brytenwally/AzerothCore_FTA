@@ -365,6 +365,71 @@ bool SpellEffectInfo::IsEffect(SpellEffects effectName) const
     return Effect == effectName;
 }
 
+uint32 SpellEffectInfo::GetItemArmorSubclassMask() const
+{
+    if (_spellInfo && _spellInfo->SpellFamilyName == 37 &&
+        (_spellInfo->Id == 706161 || _spellInfo->Id == 707808))
+        return EffectIndex == EFFECT_2 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+            MiscValue == SPELL_SCHOOL_MASK_NORMAL && MiscValueB == 24 ? 24 : 0;
+    if (_spellInfo && _spellInfo->SpellFamilyName == 36 &&
+        (_spellInfo->Id == 300560 || _spellInfo->Id == 301352))
+        return EffectIndex == EFFECT_0 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+            MiscValue == SPELL_SCHOOL_MASK_NORMAL && MiscValueB == 24 ? 24 : 0;
+    if (_spellInfo && _spellInfo->SpellFamilyName == 35 &&
+        (_spellInfo->Id == 706955 || _spellInfo->Id == 707872))
+        return EffectIndex == EFFECT_0 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+            MiscValue == SPELL_SCHOOL_MASK_NORMAL && MiscValueB == 8 ? 8 : 0;
+    if (_spellInfo && _spellInfo->SpellFamilyName == 33 &&
+        (_spellInfo->Id == 680652 || _spellInfo->Id == 681467 || _spellInfo->Id == 805265))
+    {
+        uint32 mask = _spellInfo->Id == 805265 ? 64 : 16;
+        return EffectIndex == EFFECT_0 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+            MiscValue == SPELL_SCHOOL_MASK_NORMAL && uint32(MiscValueB) == mask ? mask : 0;
+    }
+    if (_spellInfo && _spellInfo->SpellFamilyName == 31 &&
+        (_spellInfo->Id == 560091 || _spellInfo->Id == 561336))
+        return EffectIndex == EFFECT_0 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+            MiscValue == SPELL_SCHOOL_MASK_NORMAL && MiscValueB == 64 ? 64 : 0;
+    if (_spellInfo && _spellInfo->SpellFamilyName == 20 &&
+        (_spellInfo->Id == 520252 || _spellInfo->Id == 520253))
+        return EffectIndex == EFFECT_0 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+            MiscValue == SPELL_SCHOOL_MASK_NORMAL && MiscValueB == 6 ? 6 : 0;
+
+    if (_spellInfo && _spellInfo->Id == 680525 && _spellInfo->SpellFamilyName == 21)
+        return EffectIndex == EFFECT_0 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+            MiscValue == SPELL_SCHOOL_MASK_NORMAL && MiscValueB == 8 ? 8 : 0;
+
+    if (_spellInfo && _spellInfo->Id == 800132 && _spellInfo->SpellFamilyName == 18)
+        return EffectIndex == EFFECT_1 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+            MiscValue == SPELL_SCHOOL_MASK_NORMAL && MiscValueB == 64 ? 64 : 0;
+
+    if (_spellInfo && _spellInfo->SpellFamilyName == 25 &&
+        (_spellInfo->Id == 301311 || _spellInfo->Id == 301360)) // Blessed Padding
+        return EffectIndex == EFFECT_0 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+            MiscValue == SPELL_SCHOOL_MASK_NORMAL && MiscValueB == 8 ? 8 : 0;
+
+    if (!_spellInfo || _spellInfo->SpellFamilyName != 24 || MiscValue != SPELL_SCHOOL_MASK_NORMAL)
+        return 0;
+
+    switch (_spellInfo->Id)
+    {
+        case 800317: // Tower Formation has already been scoped to a dummy aura.
+            return EffectIndex == EFFECT_1 && IsAura(SPELL_AURA_DUMMY) && MiscValueB == 64 ? 64 : 0;
+        case 705331: // Iron Barrier
+            return EffectIndex == EFFECT_1 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+                MiscValueB == 64 ? 64 : 0;
+        case 705370: // Shield Wall
+        case 707814:
+            return EffectIndex == EFFECT_0 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+                MiscValueB == 64 ? 64 : 0;
+        case 803128: // Heavy Expert
+            return EffectIndex == EFFECT_0 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+                MiscValueB == 24 ? 24 : 0;
+        default:
+            return 0;
+    }
+}
+
 bool SpellEffectInfo::IsAura() const
 {
     return (IsUnitOwnedAuraEffect() || Effect == SPELL_EFFECT_PERSISTENT_AREA_AURA) && ApplyAuraName != 0;
@@ -387,7 +452,8 @@ bool SpellEffectInfo::IsAreaAuraEffect() const
             Effect == SPELL_EFFECT_APPLY_AREA_AURA_FRIEND   ||
             Effect == SPELL_EFFECT_APPLY_AREA_AURA_ENEMY    ||
             Effect == SPELL_EFFECT_APPLY_AREA_AURA_PET      ||
-            Effect == SPELL_EFFECT_APPLY_AREA_AURA_OWNER)
+            Effect == SPELL_EFFECT_APPLY_AREA_AURA_OWNER    ||
+            Effect == SPELL_EFFECT_ASCENSION_APPLY_AURA_TO_SUMMONS)
         return true;
     return false;
 }
@@ -875,8 +941,9 @@ SpellInfo::SpellInfo(SpellEntry const* spellEntry)
     AttributesEx6 = spellEntry->AttributesEx6;
     AttributesEx7 = spellEntry->AttributesEx7;
     AttributesCu = 0;
-    Stances = spellEntry->Stances;
-    StancesNot = spellEntry->StancesNot;
+    // CoA: form masks are 64-bit in the client; the class forms are numbered above 32
+    Stances = uint64(spellEntry->Stances) | (uint64(spellEntry->StancesHigh) << 32);
+    StancesNot = uint64(spellEntry->StancesNot) | (uint64(spellEntry->StancesNotHigh) << 32);
     Targets = spellEntry->Targets;
     TargetCreatureType = spellEntry->TargetCreatureType;
     RequiresSpellFocus = spellEntry->RequiresSpellFocus;
@@ -1468,7 +1535,65 @@ bool SpellInfo::IsAffectedBySpellMod(SpellModifier const* mod) const
     if (mod->targetSpellId && mod->targetSpellId != Id)
         return false;
 
+    if (SpellFamilyName == 31 && affectSpell->SpellFamilyName == 31)
+    {
+        // The copied Dark Veil mask collides with Hammer. Route these modifiers
+        // by their named roots while preserving normal effect and cost calculation.
+        uint32 root = sSpellMgr->GetFirstSpellInChain(Id);
+        switch (mod->spellId)
+        {
+            case 520682: case 520810: return Id == 520345;
+            case 680600: return root == 805116 || root == 804152;
+            // Unlike 680600, this modifier's two effects are not interchangeable: effect 0
+            // (SPELLMOD_EFFECT1) carries only Hammer of Twilight's classmask, effect 1
+            // (SPELLMOD_EFFECT2) only Entropic Slam's. Route each op to its own root only,
+            // or the other op's SpellModifier instance also matches the wrong target spell.
+            case 802047: return mod->op == SPELLMOD_EFFECT1 ? root == 805116 : root == 804152;
+            case 805115: return root == 692108 || root == 806222 || root == 805116;
+            case 681102: case 681389: case 806768: return Id == 691385;
+            default: break;
+        }
+    }
+
+    if (SpellFamilyName == 33 && affectSpell->SpellFamilyName == 33)
+    {
+        uint32 root = sSpellMgr->GetFirstSpellInChain(Id);
+        switch (mod->spellId)
+        {
+            case 301242: return root == 800357 || root == 691622 || root == 691620 || root == 800231;
+            case 800722: case 680642: case 301293: return root == 691622;
+            case 691461: return root == 691620;
+            case 807299: return root == 691624;
+            case 800601: return root == 800357;
+            case 680639: return Id == 680700;
+            default: break;
+        }
+    }
+
+    if (SpellFamilyName == 34 && affectSpell->SpellFamilyName == 34)
+    {
+        uint32 root = sSpellMgr->GetFirstSpellInChain(Id);
+        bool mech = root == 801387 || root == 805372 || Id == 801388 || Id == 801390;
+        switch (mod->spellId)
+        {
+            case 680200: case 681482: return mech || root == 801009;
+            case 705788: return mech;
+            case 506818: case 506825: return Id == 524835;
+            case 802963: return root == 801005 || Id == 692014;
+            default: break;
+        }
+        if (Id == 504594 && mod->op == SPELLMOD_DURATION)
+            return false; // Four ticks are fixed; Makeshift modifiers must not add or remove ticks.
+    }
+
+
     if (!sScriptMgr->OnIsAffectedBySpellModCheck(affectSpell, this, mod))
+        return true;
+
+    // Widow's Kiss replaces Venom Fang and inherits its ordinary modifiers.
+    // Keep the replacement's own mask and all preceding eligibility checks.
+    if (Id == 504705 && SpellFamilyName == 35 && affectSpell->SpellFamilyName == 35 &&
+        (mod->mask & flag96(0, 16384, 0)))
         return true;
 
     bool affected = IsAffected(affectSpell->SpellFamilyName, mod->mask);
@@ -1566,7 +1691,7 @@ SpellCastResult SpellInfo::CheckShapeshift(uint32 form) const
             (Effects[0].Effect == SPELL_EFFECT_LEARN_SPELL || Effects[1].Effect == SPELL_EFFECT_LEARN_SPELL || Effects[2].Effect == SPELL_EFFECT_LEARN_SPELL))
         return SPELL_CAST_OK;
 
-    uint32 stanceMask = (form ? 1 << (form - 1) : 0);
+    uint64 stanceMask = (form ? uint64(1) << (form - 1) : 0);
 
     if (stanceMask & StancesNot)                 // can explicitly not be casted in this stance
         return SPELL_FAILED_NOT_SHAPESHIFT;
@@ -1944,7 +2069,8 @@ SpellCastResult SpellInfo::CheckTarget(Unit const* caster, WorldObject const* ta
     Spell examples: [ID - 52864 Devour Water, ID - 52862 Devour Wind, ID - 49370 Wyrmrest Defender: Destabilize Azure Dragonshrine Effect] */
     if (!caster->IsVehicle() && caster->GetCharmerOrOwner() != target)
     {
-        if (TargetAuraState && !unitTarget->HasAuraState(AuraStateType(TargetAuraState), this, caster))
+        if (TargetAuraState && !(implicit && AscensionTargetAuraStateOnlyPrimary) &&
+            !unitTarget->HasAuraState(AuraStateType(TargetAuraState), this, caster))
             return SPELL_FAILED_TARGET_AURASTATE;
 
         if (TargetAuraStateNot && unitTarget->HasAuraState(AuraStateType(TargetAuraStateNot), this, caster))
@@ -2862,6 +2988,9 @@ float SpellInfo::GetMaxRange(bool positive, Unit* caster, Spell* spell) const
     if (caster)
         if (Player* modOwner = caster->GetSpellModOwner())
             modOwner->ApplySpellMod(Id, SPELLMOD_RANGE, range, spell);
+    if (caster && caster->IsPlayer() && caster->getClass() == CLASS_STARCALLER && caster->HasAura(801975) &&
+        SpellFamilyName == 32 && DmgClass == SPELL_DAMAGE_CLASS_RANGED)
+        range = 50.0f;
     return range;
 }
 
@@ -2897,11 +3026,14 @@ uint8 SpellInfo::CalcMaxAuraStacks(Unit* caster) const
 
 uint32 SpellInfo::CalcCastTime(Unit* caster, Spell* spell) const
 {
+    bool serpent = caster && caster->IsPlayer() && caster->getClass() == CLASS_PROPHET &&
+        SpellFamilyName == 35 && caster->HasAura(800841) && caster->HasAura(805104) &&
+        (SpellFamilyFlags & flag96(16, 1263620, 65536));
     // not all spells have cast time index and this is all is pasiive abilities
-    if (!CastTimeEntry)
+    if (!CastTimeEntry && !serpent)
         return 0;
 
-    int32 castTime = CastTimeEntry->CastTime;
+    int32 castTime = serpent ? 1000 : CastTimeEntry->CastTime;
     if (HasAttribute(SPELL_ATTR0_USES_RANGED_SLOT) && (!IsAutoRepeatRangedSpell()))
         castTime += 500;
 
@@ -2948,6 +3080,13 @@ uint32 SpellInfo::GetRecoveryTime() const
 
 int32 SpellInfo::CalcPowerCost(Unit const* caster, SpellSchoolMask schoolMask, Spell* spell) const
 {
+    if (PowerType == POWER_MANA && caster->IsPlayer() && caster->getClass() == CLASS_TINKER &&
+        SpellFamilyName == 34 && sSpellMgr->GetFirstSpellInChain(Id) == 801005 && caster->HasAura(707272))
+        return 0;
+    if (PowerType == POWER_MANA && caster->IsPlayer() && caster->ToPlayer()->getClass() == CLASS_PYROMANCER &&
+        caster->HasAura(573220))
+        return 0;
+
     // Spell drain all exist power on cast (Only paladin lay of Hands)
     if (AttributesEx & SPELL_ATTR1_USE_ALL_MANA)
     {
@@ -2973,11 +3112,13 @@ int32 SpellInfo::CalcPowerCost(Unit const* caster, SpellSchoolMask schoolMask, S
                 powerCost += int32(CalculatePct(UsesMaxHealthForCost ? caster->GetMaxHealth() : caster->GetCreateHealth(), ManaCostPercentage));
                 break;
             case POWER_MANA:
-                powerCost += int32(CalculatePct(caster->GetCreateMana(), ManaCostPercentage));
+                powerCost += int32(CalculatePct(UsesMaxManaForCost ? caster->GetMaxPower(POWER_MANA) : caster->GetCreateMana(), ManaCostPercentage));
+                break;
+            case POWER_ENERGY:
+                powerCost += int32(CalculatePct(caster->GetCreatePowers(POWER_ENERGY), ManaCostPercentage));
                 break;
             case POWER_RAGE:
             case POWER_FOCUS:
-            case POWER_ENERGY:
             case POWER_HAPPINESS:
                 powerCost += int32(CalculatePct(caster->GetMaxPower(Powers(PowerType)), ManaCostPercentage));
                 break;
@@ -3032,8 +3173,45 @@ int32 SpellInfo::CalcPowerCost(Unit const* caster, SpellSchoolMask schoolMask, S
         caster->ToCreature()->ApplyCreatureSpellCostMods(this, powerCost);
     //end npcbot
 
-    // PCT mod from user auras by school
-    powerCost = int32(powerCost * (1.0f + caster->GetFloatValue(static_cast<uint16>(UNIT_FIELD_POWER_COST_MULTIPLIER) + school)));
+    // PCT mod from user auras by school. Ascension aura 357 applies only to
+    // intrinsically instant, non-channeled mana spells; ranged animation delay
+    // and temporary cast-time spellmods do not change that classification.
+    float powerCostMultiplier = caster->GetFloatValue(static_cast<uint16>(UNIT_FIELD_POWER_COST_MULTIPLIER) + school);
+    if (PowerType == POWER_MANA && !IsChanneled() && (!CastTimeEntry || CastTimeEntry->CastTime == 0))
+        powerCostMultiplier -= float(caster->GetTotalAuraModifier(SPELL_AURA_ASCENSION_MOD_INSTANT_MANA_COST_PCT)) / 100.0f;
+
+    if (PowerType == POWER_MANA && caster->IsPlayer() && caster->getClass() == CLASS_CULTIST && SpellFamilyName == 31)
+    {
+        uint32 insanity = caster->GetAura(692094) ? caster->GetAura(692094)->GetStackAmount() : 0;
+        if (Id == 801153 && insanity > 60)
+            return 0;
+        if (!IsChanneled() && (!CastTimeEntry || CastTimeEntry->CastTime == 0))
+            if (AuraEffect const* talent = caster->GetAuraEffect(582307, EFFECT_0))
+                powerCostMultiplier -= insanity * talent->GetAmount() / 100.0f;
+    }
+
+    if (uint32(PowerType) < 32)
+        for (AuraEffect const* effect : caster->GetAuraEffectsByType(SPELL_AURA_ASCENSION_MOD_POWER_COST_PCT))
+            if ((uint32(effect->GetMiscValue()) & (uint32(1) << uint32(PowerType))) &&
+                (uint32(effect->GetMiscValueB()) & uint32(schoolMask)))
+                powerCostMultiplier += float(effect->GetAmount()) / 100.0f;
+
+    powerCost = int32(powerCost * (1.0f + powerCostMultiplier));
+    if (PowerType == POWER_MANA && caster->IsPlayer() && caster->getClass() == CLASS_SUN_CLERIC &&
+        SpellFamilyName == 33)
+    {
+        uint32 root = sSpellMgr->GetFirstSpellInChain(Id);
+        if (caster->HasAura(681436) && (root == 800764 || root == 691629 || root == 503651 || root == 806159))
+            return 0;
+        if (caster->HasAura(803719) && caster->HasAura(807440))
+            powerCost /= 2;
+    }
+    if (caster->IsPlayer() && caster->getClass() == CLASS_PROPHET && SpellFamilyName == 35)
+    {
+        if (sSpellMgr->GetFirstSpellInChain(Id) == sSpellMgr->GetFirstSpellInChain(800946) &&
+            (caster->HasAura(706032) || caster->HasAura(681321)))
+            return 0;
+    }
     if (powerCost < 0)
         powerCost = 0;
     return powerCost;

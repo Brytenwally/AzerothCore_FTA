@@ -822,6 +822,16 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
             // Allow only 1 persistent area aura to affect our targets if a custom flag is set.
             if (itr->first->HasAura(GetId()) && GetSpellInfo()->HasAttribute(SPELL_ATTR0_CU_ONLY_ONE_AREA_AURA))
                 addUnit = false;
+
+            // CoA: keep the application an overlapping same caster ground effect already holds instead of swapping it.
+            Unit::AuraApplicationMapBounds same = itr->first->GetAppliedAuras().equal_range(GetId());
+            for (Unit::AuraApplicationMap::const_iterator iter = same.first; addUnit && iter != same.second; ++iter)
+            {
+                Aura const* other = iter->second->GetBase();
+                if (other != this && other->GetType() == DYNOBJ_AURA_TYPE &&
+                    other->GetCasterGUID() == GetCasterGUID() && !CanStackWith(other))
+                    addUnit = false;
+            }
             }
             // unit auras can not stack with each other
             else // (GetType() == UNIT_AURA_TYPE)
@@ -1322,7 +1332,8 @@ bool Aura::CanBeSaved() const
 
 bool Aura::CanBeSentToClient() const
 {
-    return !IsPassive() || GetSpellInfo()->HasAreaAuraEffect() || HasEffectType(SPELL_AURA_ABILITY_IGNORE_AURASTATE);
+    return !IsPassive() || GetSpellInfo()->HasAreaAuraEffect() || HasEffectType(SPELL_AURA_ABILITY_IGNORE_AURASTATE) ||
+           HasEffectType(SPELL_AURA_ASCENSION_IGNORE_MIN_RANGE);
 }
 
 bool Aura::IsSingleTargetWith(Aura const* aura) const
@@ -1373,8 +1384,14 @@ int32 Aura::CalcDispelChance(Unit* auraTarget, bool offensive) const
 
     // Apply dispel mod from aura caster
     if (Unit* caster = GetCaster())
+    {
         if (Player* modOwner = caster->GetSpellModOwner())
             modOwner->ApplySpellMod(GetId(), SPELLMOD_RESIST_DISPEL_CHANCE, resistChance);
+        AuraApplication const* application = auraTarget ? GetApplicationOfTarget(auraTarget->GetGUID()) : nullptr;
+        if (offensive && application && application->IsPositive() && caster->IsPlayer() && caster->getClass() == CLASS_PYROMANCER)
+            if (AuraEffect const* protection = caster->GetAuraEffect(706650, EFFECT_0))
+                resistChance += std::max(0, protection->GetAmount());
+    }
 
     // Dispel resistance from target SPELL_AURA_MOD_DISPEL_RESIST
     // Only affects offensive dispels
@@ -1394,6 +1411,12 @@ void Aura::SetLoadedState(int32 maxduration, int32 duration, int32 charges, uint
     m_isUsingCharges = m_procCharges != 0;
     m_stackAmount = stackamount;
     Unit* caster = GetCaster();
+    // Venomancer's saved dummy slots contain periodic snapshots read while
+    // rebuilding effect zero. Load those amounts before its periodic callback.
+    if (GetSpellInfo()->SpellFamilyName == 35)
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (m_effects[i])
+                m_effects[i]->SetAmount(amount[i]);
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
         if (m_effects[i])
         {
@@ -3127,7 +3150,11 @@ void UnitAura::FillTargetMap(std::map<Unit*, uint8>& targets, Unit* caster)
                         }
                     case SPELL_EFFECT_APPLY_AREA_AURA_ENEMY:
                         {
-                            Acore::AnyAoETargetUnitInObjectRangeCheck u_check(GetUnitOwner(), GetUnitOwner(), radius); // No GetCharmer in searcher
+                            // CoA: an enemy area aura that reveals (MOD_STALKED, Spirit of the Hunt 707763) must reach
+                            // the stealthed and invisible enemies it exists to reveal; every other check still applies.
+                            bool const revealsHidden = GetSpellInfo()->HasAura(SPELL_AURA_MOD_STALKED);
+                            Acore::AnyAoETargetUnitInObjectRangeCheck u_check(GetUnitOwner(), GetUnitOwner(), radius,
+                                revealsHidden); // No GetCharmer in searcher
                             Acore::UnitListSearcher<Acore::AnyAoETargetUnitInObjectRangeCheck> searcher(GetUnitOwner(), targetList, u_check);
                             Cell::VisitObjects(GetUnitOwner(), searcher, radius);
                             break;
@@ -3140,6 +3167,26 @@ void UnitAura::FillTargetMap(std::map<Unit*, uint8>& targets, Unit* caster)
                             if (Unit* owner = GetUnitOwner()->GetCharmerOrOwner())
                                 if (GetUnitOwner()->IsWithinDistInMap(owner, radius))
                                     targetList.push_back(owner);
+                            break;
+                        }
+                    case SPELL_EFFECT_ASCENSION_APPLY_AURA_TO_SUMMONS:
+                        {
+                            Unit* owner = GetUnitOwner();
+                            for (Unit* controlled : owner->m_Controlled)
+                            {
+                                if (!controlled || !controlled->IsSummon() || controlled->GetOwnerGUID() != owner->GetGUID())
+                                    continue;
+
+                                if (!owner->IsInMap(controlled))
+                                    continue;
+
+                                // Several pet-scaling rows intentionally have no radius. A nonzero
+                                // DBC radius remains authoritative for range-limited summon auras.
+                                if (radius > 0.0f && !owner->IsWithinDistInMap(controlled, radius))
+                                    continue;
+
+                                targetList.push_back(controlled);
+                            }
                             break;
                         }
                 }
@@ -3186,8 +3233,20 @@ void DynObjAura::FillTargetMap(std::map<Unit*, uint8>& targets, Unit* /*caster*/
             continue;
 
         SpellInfo const* spellInfo = GetSpellInfo();
+        SpellEffectInfo const& effect = spellInfo->Effects[effIndex];
         UnitList targetList;
-        if (spellInfo->Effects[effIndex].TargetB.GetTarget() == TARGET_DEST_DYNOBJ_ALLY || spellInfo->Effects[effIndex].TargetB.GetTarget() == TARGET_UNIT_DEST_AREA_ALLY)
+        // CoA: Eldritch Obelisk (560322), Harvesting Grounds (707591), Shadra's Lair (804978, effect 2), Tiki Splash
+        // (691893) and Deathwind's Spirit Realm trigger (effect 1, 582526) encode their ally selectors in
+        // EffectImplicitTargetA with TargetB unset.
+        // Other spells also use this selector, so keep the exception scoped to these effects.
+        bool const deathwindRank = spellInfo->Id == 800174 || (spellInfo->Id >= 502989 && spellInfo->Id <= 503000);
+        bool const deathwindSpiritRealm = deathwindRank && effIndex == 1 && effect.TriggerSpell == 582526;
+        bool const coaTargetAAlly = (spellInfo->Id == 560322 || spellInfo->Id == 707591 || spellInfo->Id == 804978 ||
+            spellInfo->Id == 691893 || deathwindSpiritRealm) &&
+            effect.TargetA.GetTarget() == TARGET_UNIT_DEST_AREA_ALLY;
+        bool const targetBAlly = effect.TargetB.GetTarget() == TARGET_DEST_DYNOBJ_ALLY ||
+            effect.TargetB.GetTarget() == TARGET_UNIT_DEST_AREA_ALLY;
+        if (targetBAlly || coaTargetAAlly)
         {
             Acore::AnyFriendlyUnitInObjectRangeCheck u_check(GetDynobjOwner(), dynObjOwnerCaster, radius);
             Acore::UnitListSearcher<Acore::AnyFriendlyUnitInObjectRangeCheck> searcher(GetDynobjOwner(), targetList, u_check);

@@ -309,6 +309,7 @@ public:
     bool IsAura(AuraType aura) const;
     bool IsTargetingArea() const;
     bool IsAreaAuraEffect() const;
+    uint32 GetItemArmorSubclassMask() const; // CoA
     bool IsFarUnitTargetEffect() const;
     bool IsFarDestTargetEffect() const;
     bool IsUnitOwnedAuraEffect() const;
@@ -387,8 +388,8 @@ public:
     uint32 ChargeCategoryId = 0;                           // client spell charge category
     uint32 ChargeRecoveryTime = 0;
     uint8 MaxCharges = 0;
-    uint32 Stances;
-    uint32 StancesNot;
+    uint64 Stances;
+    uint64 StancesNot;
     uint32 Targets;
     uint32 TargetCreatureType;
     uint32 RequiresSpellFocus;

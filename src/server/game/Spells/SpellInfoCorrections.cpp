@@ -20,6 +20,7 @@
 #include "GameGraveyard.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include <unordered_map>
 
 inline void ApplySpellFix(std::initializer_list<uint32> spellIds, void(*fix)(SpellInfo*))
 {
@@ -36,9 +37,139 @@ inline void ApplySpellFix(std::initializer_list<uint32> spellIds, void(*fix)(Spe
     }
 }
 
+// CoA spells whose ID was taken by a From The Ashes spell got a new ID when Spell.dbc was merged. The merge did not
+// renumber the IDs that the CoA effects keep in MiscValue, so those effects still name the old ID. Left: CoA ID,
+// right: the ID in the merged Spell.dbc (docs/spell-id-remap.tsv in mod-coa-classes).
+static void FixMovedAscensionSpellReferences(SpellInfo* spellInfo)
+{
+    static std::unordered_map<int32, int32> const movedSpells =
+    {
+        { 500001, 691505 }, { 500015, 691519 }, { 500021, 691524 }, { 500038, 691535 }, { 500039, 691536 },
+        { 500040, 691537 }, { 500041, 691538 }, { 500042, 691539 }, { 500072, 691566 }, { 500073, 691567 },
+        { 500075, 691569 }, { 500084, 691574 }, { 500085, 691575 }, { 500093, 691581 }, { 500103, 691590 },
+        { 500104, 691591 }, { 500110, 691597 }, { 500111, 691598 }, { 500118, 691605 }, { 500124, 691610 },
+        { 500126, 691612 }, { 500129, 691615 }, { 500135, 691617 }, { 500141, 691620 }, { 500142, 691621 },
+        { 500149, 691626 }, { 500152, 691629 }, { 500154, 691631 }, { 500164, 691640 }, { 500168, 691644 },
+        { 500170, 691646 }, { 500232, 691694 }, { 500236, 691698 }, { 500241, 691703 }, { 500249, 691711 },
+        { 500250, 691712 }, { 500258, 691720 }, { 500287, 691748 }, { 500288, 691749 }, { 500307, 691766 },
+        { 500326, 691776 }, { 500338, 691787 }, { 500341, 691790 }, { 500376, 691815 }, { 500464, 691879 },
+        { 500483, 691898 }, { 500484, 691899 }, { 500535, 691950 }, { 500631, 692044 }, { 500671, 692066 },
+        { 500678, 692071 }, { 500688, 692078 }, { 500689, 692079 }, { 500692, 692081 }, { 500694, 692083 },
+        { 500696, 692085 }, { 500704, 692092 }, { 500715, 692103 }, { 500720, 692108 }, { 500721, 692109 },
+        { 500904, 692174 }, { 500915, 692181 }, { 500916, 692182 }, { 500918, 692184 }, { 500923, 692187 },
+        { 500928, 692192 }, { 500932, 692195 }, { 500935, 692197 }, { 500938, 692200 }, { 500939, 692201 },
+        { 500940, 692202 }, { 500943, 692204 }, { 500950, 692209 }, { 500953, 692211 }, { 500957, 692214 },
+        { 500960, 692217 }, { 500968, 692223 }, { 500981, 692234 }, { 500984, 692237 }, { 501136, 692353 },
+        { 501562, 692685 }, { 502112, 693077 }, { 901304, 693547 }, { 901307, 693549 },
+    };
+
+    for (SpellEffectInfo& effect : spellInfo->Effects)
+    {
+        switch (effect.Effect)
+        {
+            case SPELL_EFFECT_ASCENSION_FIRST:
+            case SPELL_EFFECT_ASCENSION_MODIFY_AURA_CHARGES:
+            case SPELL_EFFECT_ASCENSION_REFRESH_AURA:
+            case SPELL_EFFECT_ASCENSION_MODIFY_AURA_STACKS_2:
+            case SPELL_EFFECT_ASCENSION_MODIFY_AURA_DURATION:
+            case SPELL_EFFECT_ASCENSION_MODIFY_COOLDOWN_PCT:
+            case SPELL_EFFECT_ASCENSION_RESET_COOLDOWN:
+                if (auto const itr = movedSpells.find(effect.MiscValue); itr != movedSpells.end())
+                    effect.MiscValue = itr->second;
+                break;
+            default:
+                break;
+        }
+    }
+}
+
 void SpellMgr::LoadSpellInfoCorrections()
 {
     uint32 oldMSTime = getMSTime();
+
+    for (SpellInfo* spellInfo : mSpellInfoMap)
+        if (spellInfo)
+            FixMovedAscensionSpellReferences(spellInfo);
+
+    // CoA class spells
+    // Arm of Thorim's hostile stun helper needs both mechanic fields for
+    // diminishing returns, trinket removal and spell/effect immunity checks.
+    ApplySpellFix({ 570339 }, [](SpellInfo* spellInfo)
+    {
+        if (spellInfo->SpellFamilyName != 22 || !spellInfo->Effects[EFFECT_0].IsAura(SPELL_AURA_MOD_STUN))
+            return;
+
+        spellInfo->Mechanic = MECHANIC_STUN;
+        spellInfo->Effects[EFFECT_0].Mechanic = MECHANIC_STUN;
+    });
+
+    // Local Guardian formations have mixed bonuses and penalties but are
+    // voluntarily selected buffs. Only the main aura is a cancellation surface.
+    ApplySpellFix({ 800317, 803130, 803417 }, [](SpellInfo* spellInfo)
+    {
+        if (spellInfo->SpellFamilyName != 24)
+            return;
+        spellInfo->Attributes &= ~SPELL_ATTR0_NO_AURA_CANCEL;
+        spellInfo->AttributesCu |= SPELL_ATTR0_CU_POSITIVE;
+        if (spellInfo->Id == 800317 &&
+            spellInfo->Effects[EFFECT_1].ApplyAuraName == SPELL_AURA_MOD_BASE_RESISTANCE_PCT &&
+            spellInfo->Effects[EFFECT_1].MiscValueB == (1 << ITEM_SUBCLASS_ARMOR_SHIELD))
+            spellInfo->Effects[EFFECT_1].ApplyAuraName = SPELL_AURA_DUMMY; // shield-only in Player::UpdateArmor
+    });
+
+    ApplySpellFix({ 803431, 803907, 803151, 803709, 803419, 803941, 807728 }, [](SpellInfo* spellInfo)
+    {
+        if (spellInfo->SpellFamilyName != 24)
+            return;
+        spellInfo->Attributes |= SPELL_ATTR0_NO_AURA_CANCEL;
+        spellInfo->AttributesEx |= SPELL_ATTR1_NO_AURA_ICON;
+    });
+
+    // Pulverize Reset is Guardbreaker's cooldown reset, but its effect names
+    // only Ram's rank 1 record. Ram is a ten rank ability whose later ranks are
+    // the ones a levelled Guardian has on the bar, and its ranks share spell
+    // category 1096, so the reset has to clear that category as well or the
+    // talent's 20% proc changed nothing the player could see.
+    ApplySpellFix({ 802895 }, [](SpellInfo* spellInfo)
+    {
+        if (spellInfo->SpellFamilyName != 24 ||
+            spellInfo->Effects[EFFECT_0].Effect != SPELL_EFFECT_ASCENSION_RESET_COOLDOWN ||
+            spellInfo->Effects[EFFECT_0].MiscValue != 802284)
+            return;
+        spellInfo->Effects[EFFECT_0].MiscValueB = 1;
+    });
+
+    // Reclaim uses the owner's exact standard GUID in its script; the authored
+    // entry-area target must not enumerate nearby unrelated creatures first.
+    ApplySpellFix({ 801504, 574339 }, [](SpellInfo* spellInfo)
+    {
+        if (spellInfo->SpellFamilyName != 24 || spellInfo->Effects[EFFECT_0].TriggerSpell != 801503)
+            return;
+        spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_UNIT_CASTER);
+        spellInfo->Effects[EFFECT_0].TargetB = SpellImplicitTargetInfo(0);
+    });
+
+    // Mycelial Ring (#11933): its triggered ring spells share spell category 38 with the 45 sec Mycelial Ring 681056
+    // and carry a 2 min category cooldown, which they put on Mycelial Ring itself.
+    ApplySpellFix({ 681291, 681552, 681553, 681554, 681555, 681556 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->CategoryRecoveryTime = 0;
+    });
+
+    // CoA: Sun Stride starts its normal 24 sec cooldown on cast; the cooldown-on-event flag left it
+    // stuck at "Ability is not ready yet" with no timer.
+    ApplySpellFix({ 680700 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Attributes &= ~SPELL_ATTR0_COOLDOWN_ON_EVENT;
+    });
+
+    ApplySpellFix({ 560034 }, [](SpellInfo* spellInfo)
+    {
+        for (SpellEffectInfo& effect : spellInfo->Effects)
+            if (effect.Effect)
+                effect.ApplyAuraName = SPELL_AURA_DUMMY;
+        spellInfo->AttributesEx3 |= SPELL_ATTR3_ALLOW_AURA_WHILE_DEAD;
+    });
 
     //npcbot: corrections for Life Tap (see Trinity-Bots issue #239)
     ApplySpellFix({1454}, [](SpellInfo* spellInfo) // Life Tap (Rank 1)

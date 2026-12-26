@@ -538,7 +538,7 @@ public:
             case SPELL_AURA_309: return "SPELL_AURA_309";
             case SPELL_AURA_MOD_CREATURE_AOE_DAMAGE_AVOIDANCE: return "SPELL_AURA_MOD_CREATURE_AOE_DAMAGE_AVOIDANCE";
             case SPELL_AURA_311: return "SPELL_AURA_311";
-            case SPELL_AURA_312: return "SPELL_AURA_312";
+            case SPELL_AURA_ASCENSION_IGNORE_MIN_RANGE: return "SPELL_AURA_ASCENSION_IGNORE_MIN_RANGE";
             case SPELL_AURA_313: return "SPELL_AURA_313";
             case SPELL_AURA_PREVENT_RESURRECTION: return "SPELL_AURA_PREVENT_RESURRECTION";
             case SPELL_AURA_UNDERWATER_WALKING: return "SPELL_AURA_UNDERWATER_WALKING";
@@ -811,8 +811,8 @@ public:
             if (spell->AttributesCu & SPELL_ATTR0_CU_BYPASS_MECHANIC_IMMUNITY) handler->PSendSysMessage("  - SPELL_ATTR0_CU_BYPASS_MECHANIC_IMMUNITY");
         }
 
-        handler->PSendSysMessage("Stances: 0x{:08X}", spell->Stances);
-        handler->PSendSysMessage("StancesNot: 0x{:08X}", spell->StancesNot);
+        handler->PSendSysMessage("Stances: 0x{:016X}", spell->Stances);
+        handler->PSendSysMessage("StancesNot: 0x{:016X}", spell->StancesNot);
     }
 
     static void PrintEffects(ChatHandler* handler, SpellInfo const* spell)

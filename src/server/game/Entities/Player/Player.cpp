@@ -1926,7 +1926,11 @@ void Player::RegenerateAll()
         }
 
         Regenerate(POWER_RAGE);
-        if (IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_ABILITY))
+        // Rage above is regenerated for whoever actually runs on it. Runic power needs the same
+        // treatment: custom classes can carry it as their display power (ChrClasses.dbc gives the
+        // Reaper power type 6) while answering no to a Death Knight ability-context check, which
+        // left their bar frozen out of combat.
+        if (IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_ABILITY) || HasActivePowerType(POWER_RUNIC_POWER))
             Regenerate(POWER_RUNIC_POWER);
 
         m_regenTimerCount -= 2000;
@@ -3605,10 +3609,18 @@ bool Player::_addSpell(uint32 spellId, uint8 addSpecMask, bool temporary, bool l
 
 bool Player::IsNeedCastPassiveSpellAtLearn(SpellInfo const* spellInfo) const
 {
+    // Passive casts skip CheckItems. Defer weapon/armor auras until a matching usable
+    // item is equipped; ApplyItemDependentAuras also handles inventory loading.
+    // Non-aura passives such as weapon and armor proficiencies must still be cast.
+    if (spellInfo->HasAnyAura() &&
+        (spellInfo->EquippedItemClass == ITEM_CLASS_WEAPON || spellInfo->EquippedItemClass == ITEM_CLASS_ARMOR) &&
+        !HasItemFitToSpellRequirements(spellInfo))
+        return false;
+
     // note: form passives activated with shapeshift spells be implemented by HandleShapeshiftBoosts instead of spell_learn_spell
     // talent dependent passives activated at form apply have proper stance data
     ShapeshiftForm form = GetShapeshiftForm();
-    return (!spellInfo->Stances || (form && (spellInfo->Stances & (1 << (form - 1)))) ||
+    return (!spellInfo->Stances || (form && (spellInfo->Stances & (uint64(1) << (form - 1)))) ||
             (!form && spellInfo->HasAttribute(SPELL_ATTR2_ALLOW_WHILE_NOT_SHAPESHIFTED)));
 }
 
@@ -4580,10 +4592,41 @@ bool Player::HasTalent(uint32 spell, uint8 spec) const
     return (itr != m_talents.end() && itr->second->State != PLAYERSPELL_REMOVED && itr->second->IsInSpec(spec));
 }
 
+bool Player::HasStoredActiveSpell(uint32 spell) const
+{
+    auto const itr = m_spells.find(spell);
+    return itr != m_spells.end() && itr->second->State != PLAYERSPELL_REMOVED &&
+        itr->second->Active && itr->second->IsInSpec(m_activeSpec);
+}
+
 bool Player::HasActiveSpell(uint32 spell) const
 {
-    PlayerSpellMap::const_iterator itr = m_spells.find(spell);
-    return (itr != m_spells.end() && itr->second->State != PLAYERSPELL_REMOVED && itr->second->Active && itr->second->IsInSpec(m_activeSpec));
+    if (HasStoredActiveSpell(spell))
+        return true;
+    SpellInfo const* requested = sSpellMgr->GetSpellInfo(spell);
+    if (!requested || requested->IsPassive() || requested->SpellLevel > GetLevel())
+        return false;
+    for (AuraEffect const* effect : GetAuraEffectsByType(SPELL_AURA_ASCENSION_OVERRIDE_SPELL))
+    {
+        SpellEffectInfo const& data = effect->GetSpellInfo()->Effects[effect->GetEffIndex()];
+        if (data.MiscValue <= 0 || data.MiscValueB || data.DieSides || effect->GetAmount() <= 0)
+            continue;
+        SpellInfo const* original = sSpellMgr->GetSpellInfo(uint32(data.MiscValue));
+        SpellInfo const* replacement = sSpellMgr->GetSpellInfo(uint32(effect->GetAmount()));
+        if (!original || !replacement ||
+            replacement->GetFirstRankSpell() != requested->GetFirstRankSpell())
+            continue;
+        if (original != original->GetFirstRankSpell() || replacement != replacement->GetFirstRankSpell())
+        {
+            if (replacement->Id == spell && HasStoredActiveSpell(original->Id))
+                return true;
+            continue;
+        }
+        for (SpellInfo const* rank = original; rank; rank = rank->GetNextRankSpell())
+            if (HasStoredActiveSpell(rank->Id) && requested->GetRank() <= rank->GetRank())
+                return true;
+    }
+    return false;
 }
 
 /**
@@ -9845,7 +9888,8 @@ Pet* Player::SummonPet(uint32 entry, float x, float y, float z, float ang, PetTy
 
     if (petType == SUMMON_PET)
     {
-        if (pet->GetCreatureTemplate()->type == CREATURE_TYPE_DEMON || pet->GetCreatureTemplate()->type == CREATURE_TYPE_UNDEAD)
+        if (pet->GetCreatureTemplate()->type == CREATURE_TYPE_DEMON ||
+            pet->GetCreatureTemplate()->type == CREATURE_TYPE_UNDEAD || IsAscensionClass(getClass()))
         {
             pet->GetCharmInfo()->SetPetNumber(pet_number, true); // Show pet details tab (Shift+P) only for demons & undead
         }
@@ -10612,6 +10656,62 @@ bool Player::IsAffectedBySpellmod(SpellInfo const* spellInfo, SpellModifier* mod
     return spellInfo->IsAffectedBySpellMod(mod);
 }
 
+// xinef's Backdraft coupling only makes sense when the same aura also reduces cast
+// time: its gcd half must not fire when its cast-time half was not applied. An aura
+// whose only spell modifier is the gcd reduction (Dark Frenzy's 804845 helper, kept
+// up by AscensionBloodmageTalents.cpp while a Cursed Form is active) has no cast-time
+// half to wait for, so it must reach the gcd calculation itself.
+static bool AuraAlsoModifiesCastingTime(Aura const* aura)
+{
+    if (!aura)
+        return false;
+
+    SpellInfo const* info = aura->GetSpellInfo();
+    if (!info)
+        return false;
+
+    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+    {
+        SpellEffectInfo const& effect = info->Effects[i];
+        if ((effect.ApplyAuraName == SPELL_AURA_ADD_FLAT_MODIFIER || effect.ApplyAuraName == SPELL_AURA_ADD_PCT_MODIFIER) &&
+            effect.MiscValue == SPELLMOD_CASTING_TIME)
+            return true;
+    }
+
+    return false;
+}
+
+// CoA: the Bloodmage's Pooled Vitality empowers one cast of these spells. mod-coa-classes stores the empowerment on the
+// cast (AscensionBloodmageVitality.cpp); keep the order of this enum in step with its AscensionPooledVitality.h.
+constexpr uint32 SPELL_BLOODMAGE_POOLED_VITALITY = 681078;
+constexpr uint32 SPELL_BLOODMAGE_NIGHTMARE = 300226;
+
+enum class BloodmageEmpowerment : uint32
+{
+    None, Mend, CrimsonTide, Heartbreak, Fleshcraft, Bloodbolt, AnimatedBlood, Transfusion, Apotheosis
+};
+
+static BloodmageEmpowerment GetBloodmageEmpowerment(uint32 id)
+{
+    if (id == 802310 || (id >= 504079 && id <= 504086))
+        return BloodmageEmpowerment::Mend;
+    if ((id >= 504129 && id <= 504136) || id == 504282)
+        return BloodmageEmpowerment::CrimsonTide;
+    if (id == 520314 || (id >= 520836 && id <= 520838) || (id >= 572895 && id <= 572898))
+        return BloodmageEmpowerment::Heartbreak;
+    if (id == 801952)
+        return BloodmageEmpowerment::Fleshcraft;
+    if (id == 804685 || id == 578304 || id == 578305 || (id >= 806928 && id <= 806932))
+        return BloodmageEmpowerment::Bloodbolt;
+    if (id == 573299 || id == 573356 || id == 573357)
+        return BloodmageEmpowerment::AnimatedBlood;
+    if (id == 705734)
+        return BloodmageEmpowerment::Transfusion;
+    if (id == 804195)
+        return BloodmageEmpowerment::Apotheosis;
+    return BloodmageEmpowerment::None;
+}
+
 template <class T>
 void Player::ApplySpellMod(uint32 spellId, SpellModOp op, T& basevalue, Spell* spell, bool temporaryPet)
 {
@@ -10628,9 +10728,11 @@ void Player::ApplySpellMod(uint32 spellId, SpellModOp op, T& basevalue, Spell* s
         if (temporaryPet && mod->ownerAura && mod->ownerAura->IsUsingCharges())
             return;
 
-        // skip if already instant or cost is free
+        // skip if already instant or cost is free; a flat cast time increase can still give an instant spell a cast
+        // time (Templar Holy Light makes the instant Benediction a 1.5 sec cast)
         if (mod->op == SPELLMOD_CASTING_TIME || mod->op == SPELLMOD_COST)
-            if (((float)basevalue + (float)basevalue * (totalmul - 1.0f) + (float)totalflat) <= 0)
+            if (((float)basevalue + (float)basevalue * (totalmul - 1.0f) + (float)totalflat) <= 0 &&
+                !(mod->op == SPELLMOD_CASTING_TIME && mod->type == SPELLMOD_FLAT && mod->value > 0))
                 return;
 
         if (mod->type == SPELLMOD_FLAT)
@@ -10649,6 +10751,17 @@ void Player::ApplySpellMod(uint32 spellId, SpellModOp op, T& basevalue, Spell* s
         }
         else if (mod->type == SPELLMOD_PCT)
         {
+            // Ascension: a positive percent critical strike chance modifier adds percentage points ("increases the
+            // critical strike chance of your Mind Flay by 5%", "Fireball guaranteed crit QA aura" at 100). Stock data
+            // never has one; the negative stock case (Surge of Light's -100) keeps the multiplier below.
+            if (mod->op == SPELLMOD_CRITICAL_CHANCE && mod->value > 0)
+            {
+                if (totalflat < 100)
+                    totalflat += mod->value;
+                ApplyModToSpell(mod, spell);
+                return;
+            }
+
             // skip percent mods for null basevalue (most important for spell mods with charges)
             if (basevalue == T(0) || totalmul == 0.0f)
                 return;
@@ -10660,11 +10773,13 @@ void Player::ApplySpellMod(uint32 spellId, SpellModOp op, T& basevalue, Spell* s
             else if (mod->op == SPELLMOD_CRITICAL_CHANCE && !HasSpellModApplied(mod, spell))
                 return;
             // xinef: special case for backdraft gcd reduce with backlast time reduction, dont affect gcd if cast time was not applied
-            else if (mod->op == SPELLMOD_GLOBAL_COOLDOWN && !HasSpellModApplied(mod, spell))
+            else if (mod->op == SPELLMOD_GLOBAL_COOLDOWN && !HasSpellModApplied(mod, spell) &&
+                AuraAlsoModifiesCastingTime(mod->ownerAura))
                 return;
 
-            // xinef: those two mods should be multiplicative (Glyph of Renew)
-            if (mod->op == SPELLMOD_DAMAGE || mod->op == SPELLMOD_DOT)
+            // xinef: those two mods should be multiplicative (Glyph of Renew); Ascension's damage-by-victim mods too
+            if (mod->op == SPELLMOD_DAMAGE || mod->op == SPELLMOD_DOT ||
+                mod->op == SPELLMOD_DAMAGE_VS_PLAYERS || mod->op == SPELLMOD_DAMAGE_VS_CREATURES)
                 totalmul *= CalculatePct(1.0f, 100.0f + mod->value);
             else
                 totalmul += CalculatePct(1.0f, mod->value);
@@ -10676,6 +10791,39 @@ void Player::ApplySpellMod(uint32 spellId, SpellModOp op, T& basevalue, Spell* s
     // Drop charges for triggering spells instead of triggered ones
     if (m_spellModTakingSpell)
         spell = m_spellModTakingSpell;
+
+    // The module snapshots readiness before prepare calculates cost/cast time.
+    // Keep the modifiers on that cast, including delayed summon effects, without
+    // installing permanent empowered auras on the player.
+    if (spell && spell->GetCaster() == this && !spell->IsTriggered() && getClass() == CLASS_SON_OF_ARUGAL &&
+        spellInfo->SpellFamilyName == 26 && spell->GetSpellInfo()->Id == spellId && !temporaryPet)
+    {
+        BloodmageEmpowerment const kind = GetBloodmageEmpowerment(spellId);
+        if (kind != BloodmageEmpowerment::None && spell->GetScriptValue(SPELL_BLOODMAGE_POOLED_VITALITY) == uint64(kind))
+        {
+            if ((op == SPELLMOD_CASTING_TIME && kind == BloodmageEmpowerment::Mend) ||
+                (op == SPELLMOD_COST && (kind == BloodmageEmpowerment::CrimsonTide || kind == BloodmageEmpowerment::Fleshcraft || kind == BloodmageEmpowerment::Apotheosis)))
+            {
+                basevalue = 0;
+                return;
+            }
+            if (op == SPELLMOD_RADIUS && kind == BloodmageEmpowerment::CrimsonTide)
+                totalflat += 5;
+            if (kind == BloodmageEmpowerment::AnimatedBlood)
+            {
+                if (op == SPELLMOD_EFFECT1)
+                    totalflat += 1;
+                if (op == SPELLMOD_DURATION)
+                    totalflat += 5000;
+            }
+            if (op == SPELLMOD_COOLDOWN && kind == BloodmageEmpowerment::Transfusion)
+                basevalue = T(std::max(0.0, double(basevalue) - 60000.0));
+        }
+    }
+
+    if (spell && op == SPELLMOD_DAMAGE && spell->GetSpellInfo()->Id == spellId && !temporaryPet)
+        if (uint64 const nightmare = spell->GetScriptValue(SPELL_BLOODMAGE_NIGHTMARE))
+            totalmul *= CalculatePct(1.0f, 100.0f + float(nightmare));
 
     for (auto mod : m_spellMods[op])
     {
@@ -10694,6 +10842,24 @@ void Player::ApplySpellMod(uint32 spellId, SpellModOp op, T& basevalue, Spell* s
 template AC_GAME_API void Player::ApplySpellMod(uint32 spellId, SpellModOp op, int32& basevalue, Spell* spell, bool temporaryPet);
 template AC_GAME_API void Player::ApplySpellMod(uint32 spellId, SpellModOp op, uint32& basevalue, Spell* spell, bool temporaryPet);
 template AC_GAME_API void Player::ApplySpellMod(uint32 spellId, SpellModOp op, float& basevalue, Spell* spell, bool temporaryPet);
+
+SpellSchoolMask Player::GetAscensionSchoolOverride(SpellInfo const* spellInfo, Spell* spell)
+{
+    for (SpellModifier* mod : m_spellMods[SPELLMOD_SCHOOL_OVERRIDE])
+    {
+        if (!IsAffectedBySpellmod(spellInfo, mod, spell))
+            continue;
+
+        if (SpellInfo const* carrier = sSpellMgr->GetSpellInfo(mod->spellId))
+        {
+            // recorded on the cast, so a charged carrier spends its charge on it
+            ApplyModToSpell(mod, spell);
+            return carrier->GetSchoolMask();
+        }
+    }
+
+    return SPELL_SCHOOL_MASK_NONE;
+}
 
 void Player::AddSpellMod(SpellModifier* mod, bool apply)
 {
@@ -11390,6 +11556,16 @@ void Player::InitDataForForm(bool reapplyMods)
                     setPowerType(POWER_RAGE);
                 break;
             }
+        case FORM_VENOMANCER_SPIDER:
+        case FORM_VENOMANCER_BEETLE:
+            if (getClass() == CLASS_PROPHET) // Venomancer
+            {
+                Powers const power = form == FORM_VENOMANCER_SPIDER ? POWER_ENERGY : POWER_RAGE;
+                if (getPowerType() != power)
+                    setPowerType(power);
+                break;
+            }
+            [[fallthrough]];
         default:                                            // 0, for example
             {
                 ChrClassesEntry const* cEntry = sChrClassesStore.LookupEntry(getClass());
@@ -14203,6 +14379,16 @@ void Player::SetCanBlock(bool value)
 
     m_canBlock = value;
     UpdateBlockPercentage();
+}
+
+bool Player::HasClassTwoHandGrip() const
+{
+    constexpr uint32 SPELL_BURNING_COMMANDER = 92089;
+    constexpr uint32 SPELL_VALKYR_GRIP = 707072;
+
+    if (getClass() == CLASS_DEMON_HUNTER) // Felsworn
+        return GetLevel() >= 10 && HasActiveSpell(SPELL_BURNING_COMMANDER);
+    return getClass() == CLASS_SUN_CLERIC && HasActiveSpell(SPELL_VALKYR_GRIP);
 }
 
 void Player::SetCanTitanGrip(bool value)
