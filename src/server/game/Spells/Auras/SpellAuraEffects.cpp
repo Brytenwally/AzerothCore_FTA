@@ -720,6 +720,8 @@ void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
 
     Player* modOwner = caster ? caster->GetSpellModOwner() : nullptr;
 
+    int32 const unmodifiedAmplitude = m_amplitude;
+
     // Apply casting time mods
     if (m_amplitude)
     {
@@ -731,6 +733,15 @@ void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
         {
             if (caster->HasAuraTypeWithAffectMask(SPELL_AURA_PERIODIC_HASTE, m_spellInfo) || m_spellInfo->HasAttribute(SPELL_ATTR5_SPELL_HASTE_AFFECTS_PERIODIC))
                 m_amplitude = int32(m_amplitude * caster->GetFloatValue(UNIT_MOD_CAST_SPEED));
+        }
+
+        // A flat modifier larger than the interval leaves it at zero or below: AuraEffect::Update then never leaves its
+        // tick loop and the whole world stops.
+        if (m_amplitude <= 0)
+        {
+            LOG_ERROR("spells.aura", "AuraEffect::CalculatePeriodic: spell {} effect {} has interval {} after modifiers, keeping {}",
+                GetId(), GetEffIndex(), m_amplitude, unmodifiedAmplitude);
+            m_amplitude = unmodifiedAmplitude;
         }
     }
 
