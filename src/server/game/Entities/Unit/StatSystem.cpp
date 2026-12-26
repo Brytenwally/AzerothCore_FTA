@@ -365,6 +365,22 @@ void Player::UpdateArmor()
     UnitMods unitMod = UNIT_MOD_ARMOR;
 
     float value = GetFlatModifierValue(unitMod, BASE_VALUE);   // base armor (from items)
+    // Apply scoped armor multipliers only to native effective item contributions.
+    // Unrestricted BASE_PCT and TOTAL_PCT modifiers still apply afterwards.
+    for (uint32 subclass = 0; subclass < MAX_ITEM_SUBCLASS_ARMOR; ++subclass)
+    {
+        float multiplier = GetTotalAuraMultiplier(SPELL_AURA_MOD_BASE_RESISTANCE_PCT,
+            [subclass](AuraEffect const* effect)
+            {
+                return (effect->GetSpellInfo()->Effects[effect->GetEffIndex()].GetItemArmorSubclassMask() &
+                    (1u << subclass)) != 0;
+            });
+        if (getClass() == CLASS_GUARDIAN)
+            if (AuraEffect const* tower = GetAuraEffect(800317, EFFECT_1))
+                if (tower->GetSpellInfo()->Effects[tower->GetEffIndex()].GetItemArmorSubclassMask() & (1u << subclass))
+                    AddPct(multiplier, tower->GetAmount());
+        value += GetItemArmorBySubclass(subclass) * (multiplier - 1.0f);
+    }
     value *= GetPctModifierValue(unitMod, BASE_PCT);           // armor percent from items
     value += GetStat(STAT_AGILITY) * 2.0f;                             // armor bonus from stats
     value += GetFlatModifierValue(unitMod, TOTAL_VALUE);
