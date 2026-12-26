@@ -7,6 +7,8 @@ AzerothCore_FTA, FTA-Build and COA-classes-FTA, `master` for mod-playerbots-FTA,
 `coa` for mod-playerbots-COAFTA. Do not create
 feature branches or pull requests.
 
+One exception: `fta-original` holds only FTA's untouched source, to merge its updates from. Never develop on it.
+
 ## The From The Ashes repositories
 
 - [AzerothCore_FTA](https://github.com/Brytenwally/AzerothCore_FTA) (`main`): the core (AzerothCore + NPCbots + Eluna + AIO + custom modules).
