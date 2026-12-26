@@ -176,6 +176,12 @@ static uint32 copseReclaimDelay[MAX_DEATH_COUNT] = { 30, 60, 120 };
 #ifdef _MSC_VER
 #pragma warning(disable:4355)
 #endif
+// CoA: the Starcaller's normal power is mana, whatever ChrClasses.dbc says. Its forms bring their own.
+static uint32 GetDefaultPowerForClass(uint8 classId, uint32 dbcPower)
+{
+    return classId == CLASS_STARCALLER ? uint32(POWER_MANA) : dbcPower;
+}
+
 Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*this)
 {
 #ifdef _MSC_VER
@@ -545,7 +551,7 @@ bool Player::Create(ObjectGuid::LowType guidlow, CharacterCreateInfo* createInfo
 
     SetMap(sMapMgr->CreateMap(info->mapId, this));
 
-    uint8 powertype = cEntry->powerType;
+    uint8 powertype = uint8(GetDefaultPowerForClass(createInfo->Class, cEntry->powerType));
 
     SetObjectScale(1.0f);
 
@@ -1893,6 +1899,8 @@ void Player::RegenerateAll()
 
     Regenerate(POWER_ENERGY);
 
+    Regenerate(POWER_FOCUS);
+
     Regenerate(POWER_MANA);
 
     // Runes act as cooldowns, and they don't need to send any data
@@ -2044,8 +2052,15 @@ void Player::Regenerate(Powers power)
                 }
             }
             break;
-        case POWER_RUNE:
         case POWER_FOCUS:
+        {
+            // CoA: the Ranger runs on Focus. CoA measured 12 per second on the live servers.
+            constexpr float RANGER_FOCUS_PER_SECOND = 12.0f;
+            addvalue = (getClass() == CLASS_RANGER ? RANGER_FOCUS_PER_SECOND : 6.0f) *
+                sWorld->getRate(RATE_POWER_FOCUS) * m_regenTimer / IN_MILLISECONDS;
+            break;
+        }
+        case POWER_RUNE:
         case POWER_HAPPINESS:
             break;
         case POWER_HEALTH:
@@ -2057,11 +2072,13 @@ void Player::Regenerate(Powers power)
     // Mana regen calculated in Player::UpdateManaRegen(), energy regen calculated in Player::UpdateEnergyRegen()
     if (power != POWER_MANA && power != POWER_ENERGY)
     {
-        addvalue *= GetTotalAuraMultiplierByMiscValue(SPELL_AURA_MOD_POWER_REGEN_PERCENT, power);
+        if (addvalue > 0.0f)
+            addvalue *= GetTotalAuraMultiplierByMiscValue(SPELL_AURA_MOD_POWER_REGEN_PERCENT, power);
 
         // Butchery requires combat for this effect
         if (power != POWER_RUNIC_POWER || IsInCombat())
-            addvalue += float(GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_POWER_REGEN, power) * ((power != POWER_ENERGY) ? m_regenTimerCount : m_regenTimer)) / (5.0f * IN_MILLISECONDS);
+            addvalue += float(GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_POWER_REGEN, power) *
+                (power == POWER_FOCUS ? m_regenTimer : m_regenTimerCount)) / (5.0f * IN_MILLISECONDS);
     }
 
     if (addvalue < 0.0f)
@@ -2118,6 +2135,10 @@ void Player::RegenerateHealth()
     uint32 maxValue = GetMaxHealth();
 
     if (curValue >= maxValue)
+        return;
+
+    // CoA: some class spells stop health regeneration
+    if (HasAuraTypeWithMiscvalue(SPELL_AURA_PREVENT_REGENERATE_POWER, POWER_HEALTH))
         return;
 
     float HealthIncreaseRate = sWorld->getRate(RATE_HEALTH);
@@ -2734,7 +2755,7 @@ void Player::GiveLevel(uint8 level)
         SetPower(POWER_ENERGY, GetMaxPower(POWER_ENERGY));
         if (GetPower(POWER_RAGE) > GetMaxPower(POWER_RAGE))
             SetPower(POWER_RAGE, GetMaxPower(POWER_RAGE));
-        SetPower(POWER_FOCUS, 0);
+        SetPower(POWER_FOCUS, GetMaxPower(POWER_FOCUS));
         SetPower(POWER_HAPPINESS, 0);
     }
 
@@ -2958,7 +2979,7 @@ void Player::InitStatsForLevel(bool reapplyMods)
     SetPower(POWER_ENERGY, GetMaxPower(POWER_ENERGY));
     if (GetPower(POWER_RAGE) > GetMaxPower(POWER_RAGE))
         SetPower(POWER_RAGE, GetMaxPower(POWER_RAGE));
-    SetPower(POWER_FOCUS, 0);
+    SetPower(POWER_FOCUS, GetMaxPower(POWER_FOCUS));
     SetPower(POWER_HAPPINESS, 0);
     SetPower(POWER_RUNIC_POWER, 0);
 
@@ -3558,8 +3579,30 @@ bool Player::_addSpell(uint32 spellId, uint8 addSpecMask, bool temporary, bool l
     uint16 maxskill = GetMaxSkillValueForLevel();
     SpellLearnSkillNode const* spellLearnSkill = sSpellMgr->GetSpellLearnSkill(spellId);
     SkillLineAbilityMapBounds skill_bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spellId);
-    // xinef: set appropriate skill value
+    // CoA classes: a spell teaches a skill only if one of its skill rows is for this class and race
+    auto abilityMatchesPlayer = [this](SkillLineAbilityEntry const* ability)
+    {
+        return !IsAscensionClass(getClass()) ||
+            ((!ability->ClassMask || (ability->ClassMask & getClassMask())) &&
+             (!ability->RaceMask || (ability->RaceMask & getRaceMask())));
+    };
+    bool learnSkillMatchesPlayer = true;
     if (spellLearnSkill)
+    {
+        bool learnSkillHasAbility = false;
+        bool learnSkillAbilityMatches = false;
+        for (SkillLineAbilityMap::const_iterator _spell_idx = skill_bounds.first; _spell_idx != skill_bounds.second; ++_spell_idx)
+        {
+            if (_spell_idx->second->SkillLine != spellLearnSkill->skill)
+                continue;
+
+            learnSkillHasAbility = true;
+            learnSkillAbilityMatches = learnSkillAbilityMatches || abilityMatchesPlayer(_spell_idx->second);
+        }
+        learnSkillMatchesPlayer = !learnSkillHasAbility || learnSkillAbilityMatches;
+    }
+    // xinef: set appropriate skill value
+    if (spellLearnSkill && learnSkillMatchesPlayer)
     {
         uint32 skill_value = GetPureSkillValue(spellLearnSkill->skill);
         uint32 skill_max_value = GetPureMaxSkillValue(spellLearnSkill->skill);
@@ -3583,7 +3626,7 @@ bool Player::_addSpell(uint32 spellId, uint8 addSpecMask, bool temporary, bool l
 
             /// @todo confirm if rogues start wth lockpicking skill at level 1 but only recieve the spell to use it at level 16
             // Added for runeforging, it is confirmed via sniff that this happens when death knights learn the spell, not on character creation.
-            if ((_spell_idx->second->AcquireMethod == SKILL_LINE_ABILITY_LEARNED_ON_SKILL_LEARN && !HasSkill(pSkill->id)) || ((pSkill->id == SKILL_LOCKPICKING || pSkill->id == SKILL_RUNEFORGING) && _spell_idx->second->TrivialSkillLineRankHigh == 0))
+            if (abilityMatchesPlayer(_spell_idx->second) && ((_spell_idx->second->AcquireMethod == SKILL_LINE_ABILITY_LEARNED_ON_SKILL_LEARN && !HasSkill(pSkill->id)) || ((pSkill->id == SKILL_LOCKPICKING || pSkill->id == SKILL_RUNEFORGING) && _spell_idx->second->TrivialSkillLineRankHigh == 0)))
                 LearnDefaultSkill(pSkill->id, 0);
 
             if (pSkill->id == SKILL_MOUNTS && !Has310Flyer(false))
@@ -11540,6 +11583,8 @@ void Player::InitDataForForm(bool reapplyMods)
     else
         SetRegularAttackTime();
 
+    Powers const previousPower = getPowerType();
+    uint32 const savedEnergy = GetPower(POWER_ENERGY);
     switch (form)
     {
         case FORM_GHOUL:
@@ -11569,10 +11614,22 @@ void Player::InitDataForForm(bool reapplyMods)
         default:                                            // 0, for example
             {
                 ChrClassesEntry const* cEntry = sChrClassesStore.LookupEntry(getClass());
-                if (cEntry && cEntry->powerType < MAX_POWERS && uint32(getPowerType()) != cEntry->powerType)
-                    setPowerType(Powers(cEntry->powerType));
+                if (cEntry)
+                {
+                    uint32 const defaultPower = GetDefaultPowerForClass(getClass(), cEntry->powerType);
+                    if (defaultPower < MAX_POWERS && uint32(getPowerType()) != defaultPower)
+                        setPowerType(Powers(defaultPower));
+                }
                 break;
             }
+    }
+
+    if (getPowerType() != previousPower)
+    {
+        UpdateMaxPower(getPowerType());
+        // Preserve current Energy above base 100 after max-Energy bonuses are restored.
+        if (getPowerType() == POWER_ENERGY && savedEnergy > GetPower(POWER_ENERGY))
+            SetPower(POWER_ENERGY, std::min(savedEnergy, GetMaxPower(POWER_ENERGY)));
     }
 
     // update auras at form change, ignore this at mods reapply (.reset stats/etc) when form not change.

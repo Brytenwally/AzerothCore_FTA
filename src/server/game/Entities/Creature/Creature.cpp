@@ -1106,7 +1106,8 @@ void Creature::Regenerate(Powers power)
 
 void Creature::RegenerateHealth()
 {
-    if (!isRegeneratingHealth())
+    if (!isRegeneratingHealth() ||
+        HasAuraTypeWithMiscvalue(SPELL_AURA_PREVENT_REGENERATE_POWER, POWER_HEALTH))
         return;
 
     uint32 curValue = GetHealth();
@@ -2454,6 +2455,13 @@ void Creature::LoadTemplateImmunities(int32 creatureImmunitiesId)
         _creatureImmunitiesId = 0;
 }
 
+// CoA: poisons that count as bleeds still hit bleed-immune NPCs.
+static bool IsIgnoredTemplateMechanicImmunity(Creature const* creature, SpellInfo const* spellInfo, uint32 mechanic)
+{
+    return mechanic == MECHANIC_BLEED && spellInfo->Dispel == DISPEL_POISON &&
+        !creature->IsCharmedOwnedByPlayerOrPlayer();
+}
+
 bool Creature::IsImmunedToSpell(SpellInfo const* spellInfo, Spell const* spell)
 //npcbot
 const
@@ -2469,7 +2477,8 @@ const
 
     // Xinef: this should exclude self casts...
     // Spells that don't have effectMechanics.
-    if (spellInfo->Mechanic > MECHANIC_NONE && HasMechanicTemplateImmunity(1ULL << spellInfo->Mechanic))
+    if (spellInfo->Mechanic > MECHANIC_NONE && HasMechanicTemplateImmunity(1ULL << spellInfo->Mechanic) &&
+        !IsIgnoredTemplateMechanicImmunity(this, spellInfo, spellInfo->Mechanic))
         return true;
 
     // The above helper uses the creature_immunities table rather than a
@@ -2492,10 +2501,13 @@ const
 bool Creature::IsImmunedToSpellEffect(SpellInfo const* spellInfo, uint32 index, Unit const* caster /*= nullptr*/) const
 {
     // Xinef: this should exclude self casts...
-    if (spellInfo->Effects[index].Mechanic > MECHANIC_NONE && HasMechanicTemplateImmunity(1ULL << spellInfo->Effects[index].Mechanic))
+    if (uint32 const mechanic = spellInfo->Effects[index].Mechanic; mechanic > MECHANIC_NONE &&
+        HasMechanicTemplateImmunity(1ULL << mechanic) && !IsIgnoredTemplateMechanicImmunity(this, spellInfo, mechanic))
         return true;
 
-    if (GetCreatureTemplate()->type == CREATURE_TYPE_MECHANICAL && spellInfo->Effects[index].Effect == SPELL_EFFECT_HEAL)
+    // Tinker heals are designed to repair player-owned mechanical pets and devices
+    if (GetCreatureTemplate()->type == CREATURE_TYPE_MECHANICAL && spellInfo->Effects[index].Effect == SPELL_EFFECT_HEAL &&
+        !(spellInfo->SpellFamilyName == 34 && GetOwnerGUID().IsPlayer()))
         return true;
 
     return Unit::IsImmunedToSpellEffect(spellInfo, index, caster);

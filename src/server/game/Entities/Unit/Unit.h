@@ -1165,6 +1165,7 @@ public:
     // CoA classes: spell power gain/loss rules for secondary pools
     [[nodiscard]] bool CanReceivePowerFromSpell(Powers power);
     [[nodiscard]] bool CanLosePowerToSpell(Powers power);
+    [[nodiscard]] bool GainsManaWithoutThreat() const; // CoA
     [[nodiscard]] bool HasNecromancerManaPool(Powers power) const;
     [[nodiscard]] Powers GetPowerTypeByAuraGroup(UnitMods unitMod) const;
 

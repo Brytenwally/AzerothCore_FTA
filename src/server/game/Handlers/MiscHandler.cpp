@@ -1597,12 +1597,16 @@ void WorldSession::HandleCancelMountAuraOpcode(WorldPacket& /*recv_data*/)
 {
     LOG_DEBUG("network", "WORLD: CMSG_CANCEL_MOUNT_AURA");
 
-    //If player is not mounted, so go out :)
-    if (!_player->IsMounted())                              // not blizz like; no any messages on blizz
-    {
-        ChatHandler(this).SendSysMessage(LANG_CHAR_NON_MOUNTED);
+    // A cast can already have dismounted the player before the client's cancel packet arrives.
+    if (!_player->IsMounted())
         return;
-    }
+
+    // The client sends this with every cast while mounted; these combat mounts are left through their auras.
+    if (_player->IsInTinkerMechsuit() || _player->IsOnDivineSteed() ||
+        (_player->getClass() == CLASS_STARCALLER && !_player->IsInFlight() &&
+            ((_player->GetMountID() == 9991 && _player->HasAura(704772, _player->GetGUID())) ||
+                (_player->GetMountID() == 141231 && _player->HasAura(707752, _player->GetGUID())))))
+        return;
 
     if (_player->IsInFlight())                               // not blizz like; no any messages on blizz
     {

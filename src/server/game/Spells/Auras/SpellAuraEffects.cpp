@@ -738,6 +738,12 @@ void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
     {
         m_tickNumber = m_amplitude ? GetBase()->GetDuration() / m_amplitude : 0;
         m_periodicTimer = m_amplitude ? GetBase()->GetDuration() % m_amplitude : 0;
+        if (m_spellInfo->SpellFamilyName == 35 && m_amplitude)
+        {
+            int32 elapsed = std::max(0,GetBase()->GetMaxDuration()-GetBase()->GetDuration());
+            m_tickNumber = uint32(elapsed / m_amplitude);
+            m_periodicTimer = m_amplitude - elapsed % m_amplitude;
+        }
         if (m_spellInfo->HasAttribute(SPELL_ATTR5_EXTRA_INITIAL_PERIOD))
             ++m_tickNumber;
     }
@@ -1345,6 +1351,46 @@ bool AuraEffect::CheckEffectProc(AuraApplication* aurApp, ProcEventInfo& eventIn
     SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
     switch (GetAuraType())
     {
+        case SPELL_AURA_ASCENSION_PROC_PERCENT_EVENT:
+            if (GetId() == 277785 || GetId() == 280375 || GetId() == 277082 || GetId() == 280220 ||
+                GetId() == 280225 || GetId() == 280365 || GetId() == 281050 || GetId() == 289261 ||
+                GetId() == 707615)
+            {
+                Unit* owner = aurApp->GetTarget();
+                Unit* actor = eventInfo.GetActor();
+                Unit* target = eventInfo.GetActionTarget();
+                DamageInfo const* damage = eventInfo.GetDamageInfo();
+                bool const incoming = GetId() == 280225 || GetId() == 281050;
+                if (!owner || !owner->IsPlayer() || !target || !damage || !damage->GetDamage() || GetAmount() <= 0 ||
+                    (incoming ? target != owner : actor != owner))
+                    return false;
+                if (GetId() == 280225)
+                    return true;
+                if (GetId() == 281050)
+                    return actor && actor != owner && owner->isInFront(actor) &&
+                        (eventInfo.GetTypeMask() & (PROC_FLAG_TAKEN_MELEE_AUTO_ATTACK |
+                            PROC_FLAG_TAKEN_SPELL_MELEE_DMG_CLASS));
+                if (GetId() == 280365 || GetId() == 707615)
+                    return target != owner;
+                if (GetId() == 289261)
+                    return target != owner && (damage->GetSchoolMask() & SPELL_SCHOOL_MASK_NORMAL);
+                if (GetId() == 280375)
+                    return (eventInfo.GetTypeMask() & PROC_FLAG_DONE_MELEE_AUTO_ATTACK) != 0;
+                if (GetId() == 280220)
+                    return (eventInfo.GetTypeMask() & PROC_FLAG_DONE_PERIODIC) != 0;
+                SpellInfo const* info = eventInfo.GetSpellInfo();
+                if (GetId() == 277082)
+                    return info && info->SpellFamilyName == SPELLFAMILY_DRUID &&
+                        info->SpellName[LOCALE_enUS] &&
+                        std::string_view(info->SpellName[LOCALE_enUS]) == "Mangle (Bear)";
+                if (!owner->ToPlayer()->GetWeaponForAttack(OFF_ATTACK, true) || !info ||
+                    info->SpellFamilyName != SPELLFAMILY_HUNTER)
+                    return false;
+                std::string_view const name = info->SpellName[LOCALE_enUS] ? info->SpellName[LOCALE_enUS] : "";
+                return name == "Raptor Strike" || name == "Mongoose Bite" || name == "Counterattack";
+            }
+            break;
+
         case SPELL_AURA_MOD_CONFUSE:
         case SPELL_AURA_MOD_FEAR:
         case SPELL_AURA_MOD_STUN:
@@ -1463,6 +1509,9 @@ void AuraEffect::HandleProc(AuraApplication* aurApp, ProcEventInfo& eventInfo)
             break;
         case SPELL_AURA_PROC_TRIGGER_SPELL_WITH_VALUE:
             HandleProcTriggerSpellWithValueAuraProc(aurApp, eventInfo);
+            break;
+        case SPELL_AURA_ASCENSION_PROC_PERCENT_EVENT:
+            HandleAscensionPercentEventProc(aurApp, eventInfo);
             break;
         case SPELL_AURA_PROC_TRIGGER_DAMAGE:
             HandleProcTriggerDamageAuraProc(aurApp, eventInfo);
@@ -3419,7 +3468,9 @@ void AuraEffect::HandleAuraModPacify(AuraApplication const* aurApp, uint8 mode, 
     else
     {
         // do not remove unit flag if there are more than this auraEffect of that kind on unit on unit
-        if (target->HasPacifyAura() || target->HasPacifySilenceAura())
+        constexpr uint32 Liquify = 806310;
+        if (target->HasPacifyAura() || target->HasPacifySilenceAura() ||
+            (target->IsPlayer() && target->getClass() == CLASS_SON_OF_ARUGAL && target->HasAura(Liquify)))
             return;
         target->RemoveUnitFlag(UNIT_FLAG_PACIFIED);
     }
@@ -7109,7 +7160,7 @@ void AuraEffect::HandlePeriodicManaLeechAuraTick(Unit* target, Unit* caster) con
 {
     Powers PowerType = Powers(GetMiscValue());
 
-    if (!caster || !caster->IsAlive() || !target->IsAlive() || !target->HasActivePowerType(PowerType))
+    if (!caster || !caster->IsAlive() || !target->IsAlive() || !target->CanLosePowerToSpell(PowerType))
         return;
 
     if (target->IsImmunedToAuraPeriodicTick(caster, GetSpellInfo()))
@@ -7206,7 +7257,7 @@ void AuraEffect::HandleObsModPowerAuraTick(Unit* target, Unit* caster) const
 
     int32 gain = target->ModifyPower(PowerType, amount);
 
-    if (caster)
+    if (caster && !(PowerType == POWER_MANA && target->GainsManaWithoutThreat()))
         target->GetThreatMgr().ForwardThreatForAssistingMe(caster, float(gain) * 0.5f, GetSpellInfo(), true);
 }
 
@@ -7214,7 +7265,7 @@ void AuraEffect::HandlePeriodicEnergizeAuraTick(Unit* target, Unit* caster) cons
 {
     Powers PowerType = Powers(GetMiscValue());
 
-    if (target->IsPlayer() && !target->HasActivePowerType(PowerType) && !m_spellInfo->HasAttribute(SPELL_ATTR7_ONLY_IN_SPELLBOOK_UNTIL_LEARNED))
+    if (target->IsPlayer() && !target->CanReceivePowerFromSpell(PowerType) && !m_spellInfo->HasAttribute(SPELL_ATTR7_ONLY_IN_SPELLBOOK_UNTIL_LEARNED))
         return;
 
     if (!target->IsAlive() || !target->GetMaxPower(PowerType))
@@ -7240,7 +7291,7 @@ void AuraEffect::HandlePeriodicEnergizeAuraTick(Unit* target, Unit* caster) cons
                     GetCasterGUID().ToString(), target->GetGUID().ToString(), amount, GetId());
     int32 gain = target->ModifyPower(PowerType, amount);
 
-    if (caster)
+    if (caster && !(PowerType == POWER_MANA && target->GainsManaWithoutThreat()))
         target->GetThreatMgr().ForwardThreatForAssistingMe(caster, float(gain) * 0.5f, GetSpellInfo(), true);
 }
 
@@ -7248,7 +7299,7 @@ void AuraEffect::HandlePeriodicPowerBurnAuraTick(Unit* target, Unit* caster) con
 {
     Powers PowerType = Powers(GetMiscValue());
 
-    if (!caster || !target->IsAlive() || !target->HasActivePowerType(PowerType))
+    if (!caster || !target->IsAlive() || !target->CanLosePowerToSpell(PowerType))
         return;
 
     if (target->IsImmunedToDamage(caster, GetSpellInfo()))
