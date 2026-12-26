@@ -5483,13 +5483,14 @@ int32 Unit::GetHighestExclusiveSameEffectSpellGroupValue(AuraEffect const* aurEf
     SpellSpellGroupMapBounds spellGroup = sSpellMgr->GetSpellSpellGroupMapBounds(aurEff->GetSpellInfo()->GetFirstRankSpell()->Id);
     for (SpellSpellGroupMap::const_iterator itr = spellGroup.first; itr != spellGroup.second ; ++itr)
     {
-        if (sSpellMgr->GetSpellGroupStackRule(itr->second) == SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT)
+        if (sSpellMgr->GetSpellGroupStackRule(itr->second) == SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT &&
+            sSpellMgr->IsEffectInSameEffectStackGroup(aurEff->GetSpellInfo(), aurEff->GetEffIndex(), itr->second))
         {
             AuraEffectList const& auraEffList = GetAuraEffectsByType(auraType);
             for (AuraEffectList::const_iterator auraItr = auraEffList.begin(); auraItr != auraEffList.end(); ++auraItr)
             {
                 if (aurEff != (*auraItr) && (!checkMiscValue || (*auraItr)->GetMiscValue() == miscValue) &&
-                    sSpellMgr->IsSpellMemberOfSpellGroup((*auraItr)->GetSpellInfo()->Id, itr->second))
+                    sSpellMgr->IsEffectInSameEffectStackGroup((*auraItr)->GetSpellInfo(), (*auraItr)->GetEffIndex(), itr->second))
                 {
                     // absolute value only
                     if (abs(val) < abs((*auraItr)->GetAmount()))
@@ -5501,17 +5502,51 @@ int32 Unit::GetHighestExclusiveSameEffectSpellGroupValue(AuraEffect const* aurEf
     return val;
 }
 
-bool Unit::IsHighestExclusiveAura(Aura const* aura, bool removeOtherAuraApplications /*= false*/)
+bool Unit::IsHighestExclusiveAura(Aura const* aura, bool removeOtherAuraApplications /*= false*/,
+    ExclusiveAuraRules comparedRules /*= ExclusiveAuraRules::All*/)
 {
     for (uint32 i = 0 ; i < MAX_SPELL_EFFECTS; ++i)
         if (AuraEffect const* aurEff = aura->GetEffect(i))
-            if (!IsHighestExclusiveAuraEffect(aura->GetSpellInfo(), aurEff->GetAuraType(), aurEff->GetAmount(), aura->GetEffectMask(), removeOtherAuraApplications))
+            if (!IsHighestExclusiveAuraEffect(aura->GetSpellInfo(), aurEff->GetAuraType(), aurEff->GetAmount(),
+                aurEff->GetMiscValue(), aura->GetEffectMask(), removeOtherAuraApplications, comparedRules))
                 return false;
 
     return true;
 }
 
-bool Unit::IsHighestExclusiveAuraEffect(SpellInfo const* spellInfo, AuraType auraType, int32 effectAmount, uint8 auraEffectMask, bool removeOtherAuraApplications /*= false*/)
+// The handlers of these aura types read the misc value as a stat, a school mask, a power type or a creature type mask.
+static bool IsMiscValuePartOfAuraForm(AuraType auraType)
+{
+    switch (auraType)
+    {
+        case SPELL_AURA_MOD_STAT:
+        case SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE:
+        case SPELL_AURA_MOD_RESISTANCE:
+        case SPELL_AURA_MOD_RESISTANCE_EXCLUSIVE:
+        case SPELL_AURA_ASCENSION_MOD_SPELL_POWER_FLAT:
+        case SPELL_AURA_MOD_DAMAGE_PERCENT_DONE:
+        case SPELL_AURA_MOD_POWER_COST_SCHOOL_PCT:
+        case SPELL_AURA_MOD_POWER_REGEN:
+        case SPELL_AURA_PERIODIC_ENERGIZE:
+        case SPELL_AURA_MOD_MELEE_ATTACK_POWER_VERSUS:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// CoA: under the strongest rule a caster may always refresh his own buff with the same spell, even at a lower value.
+static bool IsCasterRefreshingOwnBuff(SpellInfo const* spellInfo, ObjectGuid refreshingCasterGuid,
+    AuraEffect const* existingAurEff)
+{
+    return refreshingCasterGuid && existingAurEff->GetCasterGUID() == refreshingCasterGuid &&
+        existingAurEff->GetId() == spellInfo->Id;
+}
+
+bool Unit::IsHighestExclusiveAuraEffect(SpellInfo const* spellInfo, AuraType auraType, int32 effectAmount,
+    int32 effectMiscValue, uint8 auraEffectMask, bool removeOtherAuraApplications /*= false*/,
+    ExclusiveAuraRules comparedRules /*= ExclusiveAuraRules::All*/,
+    ObjectGuid refreshingCasterGuid /*= ObjectGuid::Empty*/)
 {
     AuraEffectList const& auras = GetAuraEffectsByType(auraType);
     for (Unit::AuraEffectList::const_iterator itr = auras.begin(); itr != auras.end();)
@@ -5519,10 +5554,18 @@ bool Unit::IsHighestExclusiveAuraEffect(SpellInfo const* spellInfo, AuraType aur
         AuraEffect const* existingAurEff = (*itr);
         ++itr;
 
-        if (sSpellMgr->CheckSpellGroupStackRules(spellInfo, existingAurEff->GetSpellInfo()) == SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST)
+        SpellGroupStackRule const rule = sSpellMgr->CheckSpellGroupStackRules(spellInfo,
+            existingAurEff->GetSpellInfo());
+        bool const highest = rule == SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST &&
+            comparedRules != ExclusiveAuraRules::StrongestOnly;
+        bool const strongest = rule == SPELL_GROUP_STACK_RULE_EXCLUSIVE_STRONGEST &&
+            comparedRules != ExclusiveAuraRules::HighestOnly &&
+            (!IsMiscValuePartOfAuraForm(auraType) || existingAurEff->GetMiscValue() == effectMiscValue) &&
+            !IsCasterRefreshingOwnBuff(spellInfo, refreshingCasterGuid, existingAurEff);
+        if (highest || strongest)
         {
             int32 diff = abs(effectAmount) - abs(existingAurEff->GetAmount());
-            if (!diff)
+            if (!diff && highest)
                 for (int32 i = 0; i < MAX_SPELL_EFFECTS; ++i)
                     diff += int32((auraEffectMask & (1 << i)) >> i) - int32((existingAurEff->GetBase()->GetEffectMask() & (1 << i)) >> i);
 
@@ -5873,14 +5916,51 @@ void Unit::_RemoveNoStackAurasDueToAura(Aura* aura, bool owned)
     //    return;
 
     ASSERT(aura);
+    // CoA: an area aura its owner outranks under the strongest rule still reaches the rest of the group;
+    // Aura::UpdateTargetMap keeps it off the owner, and the owner keeps the stronger aura.
+    bool keepsAreaAuraForGroup = false;
     if (!IsHighestExclusiveAura(aura))
     {
-        aura->Remove();
-        return;
+        keepsAreaAuraForGroup = owned && aura->IsArea() &&
+            IsHighestExclusiveAura(aura, false, ExclusiveAuraRules::HighestOnly);
+        if (!keepsAreaAuraForGroup)
+        {
+            aura->Remove();
+            return;
+        }
     }
 
     if (owned)
-        RemoveOwnedAuras([aura](Aura const* ownedAura) { return !aura->CanStackWith(ownedAura); });
+    {
+        // CoA: a buff the owner of an area aura receives under the strongest rule takes only the owner's application;
+        // the rest of the group keeps the area aura, and Aura::UpdateTargetMap keeps the owner off while he holds it.
+        auto keepsOwnedAuraForGroup = [aura, keepsAreaAuraForGroup](Aura const* ownedAura)
+        {
+            return (keepsAreaAuraForGroup || (!aura->IsArea() && ownedAura->IsArea())) &&
+                sSpellMgr->CheckSpellGroupStackRules(aura->GetSpellInfo(), ownedAura->GetSpellInfo()) ==
+                    SPELL_GROUP_STACK_RULE_EXCLUSIVE_STRONGEST;
+        };
+
+        std::vector<Aura*> areaAurasLeftToGroup;
+        if (!aura->IsArea())
+            for (auto const& ownedEntry : m_ownedAuras)
+            {
+                Aura* ownedAura = ownedEntry.second;
+                if (ownedAura != aura && !aura->CanStackWith(ownedAura) && keepsOwnedAuraForGroup(ownedAura))
+                    areaAurasLeftToGroup.push_back(ownedAura);
+            }
+
+        for (Aura* areaAura : areaAurasLeftToGroup)
+            if (!areaAura->IsRemoved())
+                if (AuraApplication* ownerApplication = areaAura->GetApplicationOfTarget(GetGUID()))
+                    if (!ownerApplication->GetRemoveMode())
+                        _UnapplyAura(ownerApplication, AURA_REMOVE_BY_DEFAULT);
+
+        RemoveOwnedAuras([aura, &keepsOwnedAuraForGroup](Aura const* ownedAura)
+        {
+            return !aura->CanStackWith(ownedAura) && !keepsOwnedAuraForGroup(ownedAura);
+        });
+    }
     else
         RemoveAppliedAuras([aura](AuraApplication const* appliedAura) { return !aura->CanStackWith(appliedAura->GetBase()); });
 }
@@ -7150,23 +7230,23 @@ uint32 Unit::GetDoTsByCaster(ObjectGuid casterGUID) const
 
 int32 Unit::GetTotalAuraModifier(AuraType auraType, std::function<bool(AuraEffect const*)> const& predicate) const
 {
-    AuraEffectList const& mTotalAuraList = GetAuraEffectsByType(auraType);
-    if (mTotalAuraList.empty())
-        return 0;
+    return GetTotalAuraModifier(auraType, SPELL_AURA_NONE, predicate);
+}
 
+// CoA: the raid groups hold buffs of both aura types, so the two are added up together
+int32 Unit::GetTotalAuraModifier(AuraType first, AuraType second, std::function<bool(AuraEffect const*)> const& predicate) const
+{
     std::map<SpellGroup, int32> sameEffectSpellGroup;
     int32 modifier = 0;
 
-    for (AuraEffect const* aurEff : mTotalAuraList)
-    {
-        if (predicate(aurEff))
-        {
-            // Check if the Aura Effect has a the Same Effect Stack Rule and if so, use the highest amount of that SpellGroup
-            // If the Aura Effect does not have this Stack Rule, it returns false so we can add to the multiplier as usual
-            if (!sSpellMgr->AddSameEffectStackRuleSpellGroups(aurEff->GetSpellInfo(), static_cast<uint32>(auraType), aurEff->GetAmount(), sameEffectSpellGroup))
-                modifier += aurEff->GetAmount();
-        }
-    }
+    // Check if the Aura Effect has a the Same Effect Stack Rule and if so, use the highest amount of that SpellGroup
+    // If the Aura Effect does not have this Stack Rule, it returns false so we can add to the multiplier as usual
+    for (AuraType type : { first, second })
+        if (type != SPELL_AURA_NONE)
+            for (AuraEffect const* aurEff : GetAuraEffectsByType(type))
+                if (predicate(aurEff) && !sSpellMgr->AddSameEffectStackRuleSpellGroups(aurEff->GetSpellInfo(),
+                    aurEff->GetEffIndex(), static_cast<uint32>(type), aurEff->GetAmount(), sameEffectSpellGroup))
+                    modifier += aurEff->GetAmount();
 
     // Add the highest of the Same Effect Stack Rule SpellGroups to the accumulator
     for (auto const& [_, amount] : sameEffectSpellGroup)
@@ -7190,7 +7270,7 @@ float Unit::GetTotalAuraMultiplier(AuraType auraType, std::function<bool(AuraEff
         {
             // Check if the Aura Effect has a the Same Effect Stack Rule and if so, use the highest amount of that SpellGroup
             // If the Aura Effect does not have this Stack Rule, it returns false so we can add to the multiplier as usual
-            if (!sSpellMgr->AddSameEffectStackRuleSpellGroups(aurEff->GetSpellInfo(), static_cast<uint32>(auraType), aurEff->GetAmount(), sameEffectSpellGroup))
+            if (!sSpellMgr->AddSameEffectStackRuleSpellGroups(aurEff->GetSpellInfo(), aurEff->GetEffIndex(), static_cast<uint32>(auraType), aurEff->GetAmount(), sameEffectSpellGroup))
                 AddPct(multiplier, aurEff->GetAmount());
         }
     }
@@ -9558,7 +9638,8 @@ float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, Da
     }
 
     // Done total percent damage auras
-    float DoneTotalMod = 1.0f;
+    float DoneTotalMod = GetAscensionNormalTuningDamageMultiplier(victim, spellProto->GetSchoolMask()) *
+        GetAscensionPvpTuningDamageMultiplier(victim, spellProto->GetSchoolMask());
 
     // Stone Skin: displayed parry percentage grants the same percentage of Geode/Seismic damage.
     if (Player const* player = ToPlayer(); player && player->getClass() == CLASS_WILDWALKER &&
@@ -10161,6 +10242,60 @@ uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uin
     return uint32(std::max(tmpDamage, 0.0f));
 }
 
+static bool IsAscensionPvpTuningAura(uint32 spellId)
+{
+    return spellId >= 887100 && spellId <= 887190;
+}
+
+static bool IsAscensionTuningDamageTakenSource(AuraEffect const* effect, Unit const* attacker)
+{
+    // CoA's class balance spells: 1 is damage from players, 2 damage from creatures.
+    bool const fromPlayer = attacker && attacker->IsCharmedOwnedByPlayerOrPlayer();
+    if (effect->GetId() == 887083 && effect->GetMiscValueB() == 2)
+        return attacker && !fromPlayer;
+    if (IsAscensionPvpTuningAura(effect->GetId()) && effect->GetMiscValueB() == 1)
+        return fromPlayer;
+    return true;
+}
+
+float Unit::GetAscensionNormalTuningDamageMultiplier(Unit const* victim, uint32 schoolMask) const
+{
+    // CoA: aura 341 is damage against monsters. Only CoA's class balance spells count.
+    if (!victim || victim->IsCharmedOwnedByPlayerOrPlayer())
+        return 1.0f;
+
+    return GetTotalAuraMultiplier(SPELL_AURA_ASCENSION_MOD_PVE_DAMAGE_DONE_PCT,
+        [schoolMask](AuraEffect const* effect)
+        {
+            uint32 const id = effect->GetId();
+            return id >= 887000 && id <= 887090 && (effect->GetMiscValue() & schoolMask);
+        });
+}
+
+float Unit::GetAscensionPvpTuningDamageMultiplier(Unit const* victim, uint32 schoolMask) const
+{
+    // CoA: aura 322 is damage against players. Only CoA's class balance spells count.
+    // Pets and guardians deal their player owner's PvP tuning against players.
+    if (!victim || !victim->IsCharmedOwnedByPlayerOrPlayer())
+        return 1.0f;
+
+    float multiplier = GetTotalAuraMultiplier(SPELL_AURA_ASCENSION_MOD_PVP_DAMAGE_DONE_PCT,
+        [schoolMask](AuraEffect const* effect)
+        {
+            return IsAscensionPvpTuningAura(effect->GetId()) && (effect->GetMiscValue() & schoolMask);
+        });
+
+    if (!IsPlayer())
+        if (Player const* owner = GetCharmerOrOwnerPlayerOrPlayerItself())
+            multiplier *= owner->GetTotalAuraMultiplier(SPELL_AURA_ASCENSION_MOD_PVP_DAMAGE_DONE_PCT,
+                [schoolMask](AuraEffect const* effect)
+                {
+                    return IsAscensionPvpTuningAura(effect->GetId()) && (effect->GetMiscValue() & schoolMask);
+                });
+
+    return multiplier;
+}
+
 float Unit::GetHealthBasedDamageTakenMultiplier() const
 {
     // Defiance's live 30-80% reduction belongs to damage calculation, not the
@@ -10189,7 +10324,12 @@ uint32 Unit::SpellDamageBonusTaken(Unit* caster, SpellInfo const* spellProto, ui
 
     // from positive and negative SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN
     // multiplicative bonus, for example Dispersion + Shadowform (0.10*0.85=0.085)
-    TakenTotalMod *= GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, spellProto->GetSchoolMask());
+    TakenTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN,
+        [caster, spellProto](AuraEffect const* effect)
+        {
+            return (effect->GetMiscValue() & spellProto->GetSchoolMask()) &&
+                IsAscensionTuningDamageTakenSource(effect, caster);
+        });
     TakenTotalMod *= GetHealthBasedDamageTakenMultiplier();
 
     // CoA: periodic damage taken from the caster of the aura
@@ -11618,7 +11758,8 @@ uint32 Unit::MeleeDamageBonusDone(Unit* victim, uint32 pdamage, WeaponAttackType
     }
 
     // Done total percent damage auras
-    float DoneTotalMod = 1.0f;
+    float DoneTotalMod = GetAscensionNormalTuningDamageMultiplier(victim, damageSchoolMask) *
+        GetAscensionPvpTuningDamageMultiplier(victim, damageSchoolMask);
 
     // mods for SPELL_SCHOOL_MASK_NORMAL are already factored in base melee damage calculation
     if (!(damageSchoolMask & SPELL_SCHOOL_MASK_NORMAL))
@@ -11778,7 +11919,12 @@ uint32 Unit::MeleeDamageBonusTaken(Unit* attacker, uint32 pdamage, WeaponAttackT
     // Taken total percent damage auras
     float TakenTotalMod = 1.0f;
 
-    TakenTotalMod *= GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, damageSchoolMask);
+    TakenTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN,
+        [attacker, damageSchoolMask](AuraEffect const* effect)
+        {
+            return (effect->GetMiscValue() & damageSchoolMask) &&
+                IsAscensionTuningDamageTakenSource(effect, attacker);
+        });
     TakenTotalMod *= GetHealthBasedDamageTakenMultiplier();
 
     //npcbot - damage taken modifier
