@@ -38,4 +38,5 @@ The full project notes (rules, class IDs, data pipeline, CI, the user's PC) are 
   and `tools/DinkleLauncher/assets/from-the-ashes.ico` always show as modified (line-ending noise): never commit them.
 - Hooks added for the modules: playerbots hooks and accessors, the CoA class layer and class IDs (12 to 32,
   enum names differ from the titles, see the COA-classes-FTA notes), `ObjectMgr::GetTrainerFor`,
-  `PlayerScript::OnPlayerCreateInitialItems`. `NpcBot.Enable = 0` turns NPCbots off completely.
+  `PlayerScript::OnPlayerCreateInitialItems`,
+  `PlayerScript::OnPlayerSelectLfgRoles`. `NpcBot.Enable = 0` turns NPCbots off completely.

@@ -232,6 +232,7 @@ enum PlayerHook
     PLAYERHOOK_ON_SPELL_COOLDOWN_CALCULATED,
     PLAYERHOOK_ON_MODIFY_ENVIRONMENTAL_DAMAGE,
     PLAYERHOOK_ON_CREATE_INITIAL_ITEMS,               // CoA classes
+    PLAYERHOOK_ON_SELECT_LFG_ROLES,                   // CoA classes
     PLAYERHOOK_END
 };
 
@@ -935,6 +936,9 @@ public:
     // CoA: environmental damage before it is dealt; absorb is what the client is told
     virtual void OnPlayerModifyEnvironmentalDamage(Player* /*player*/, uint32 /*type*/, uint32& /*damage*/,
         uint32& /*absorb*/) { }
+
+    // CoA classes: the Dungeon Finder roles (lfg::LfgRoles) a player queues or answers a role check with
+    virtual void OnPlayerSelectLfgRoles(Player* /*player*/, uint8& /*roles*/) { }
 };
 
 #endif

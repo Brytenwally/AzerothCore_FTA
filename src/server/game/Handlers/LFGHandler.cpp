@@ -114,6 +114,7 @@ void WorldSession::HandleLfgSetRolesOpcode(WorldPacket& recvData)
         LOG_DEBUG("network", "CMSG_LFG_SET_ROLES [{}] Not in group", guid.ToString());
         return;
     }
+    sScriptMgr->OnPlayerSelectLfgRoles(GetPlayer(), roles);
     ObjectGuid gguid = group->GetGUID();
     LOG_DEBUG("network", "CMSG_LFG_SET_ROLES: Group [{}], Player [{}], Roles: {}", gguid.ToString(), guid.ToString(), roles);
     sLFGMgr->UpdateRoleCheck(gguid, guid, roles);

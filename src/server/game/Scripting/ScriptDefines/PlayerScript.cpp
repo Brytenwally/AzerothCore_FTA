@@ -827,6 +827,11 @@ bool ScriptMgr::OnPlayerNotSetArenaTeamInfoField(Player* player, uint8 slot, Are
     CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_NOT_SET_ARENA_TEAM_INFO_FIELD, !script->OnPlayerNotSetArenaTeamInfoField(player, slot, type, value));
 }
 
+void ScriptMgr::OnPlayerSelectLfgRoles(Player* player, uint8& roles)
+{
+    CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_SELECT_LFG_ROLES, script->OnPlayerSelectLfgRoles(player, roles));
+}
+
 bool ScriptMgr::OnPlayerCanJoinLfg(Player* player, uint8 roles, lfg::LfgDungeonSet& dungeons, std::string const& comment)
 {
     CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_CAN_JOIN_LFG, !script->OnPlayerCanJoinLfg(player, roles, dungeons, comment));

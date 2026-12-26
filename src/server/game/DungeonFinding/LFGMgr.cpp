@@ -620,6 +620,8 @@ namespace lfg
         if (grp && (grp->isBGGroup() || grp->isBFGroup()))
             return;
 
+        sScriptMgr->OnPlayerSelectLfgRoles(player, roles);
+
         if (!sScriptMgr->OnPlayerCanJoinLfg(player, roles, dungeons, comment))
             return;
 
